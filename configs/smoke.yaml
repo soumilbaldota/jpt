@@ -1,0 +1,19 @@
+# Laptop / CI smoke test with --mock (no GPU, no vLLM). Exercises the whole
+# pipeline: grid -> raw JSON + traces -> analysis -> report.
+base: experiment.yaml
+workload:
+  input_len: 32
+  output_len: 32
+  prompt_source: random
+  prompt_pool: 64
+measurement:
+  min_duration_s: 0.5
+  min_waves: 2
+  warmup_output_len: 4
+  idle_s: 0.3
+  cooldown_s: 0
+  trace_interval_ms: 10
+  repetitions: 2
+  use_zeus: false
+grid:
+  batches: [1, 4, 16]

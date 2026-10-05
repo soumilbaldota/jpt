@@ -1,0 +1,114 @@
+# Main experiment grid (proposal §5–7).
+# 2 models x 2 GPUs x 3 precisions x 5 batch sizes x 3 reps, decode + prefill-only.
+
+workload:
+  input_len: 1024          # prompt tokens per request (exact, sent as token ids)
+  output_len: 1024         # generated tokens per request (ignore_eos + min_tokens)
+  prompt_source: wikitext  # wikitext | random
+  prompt_pool: 2048        # distinct prompts per model, cycled
+  seed: 0
+
+measurement:
+  min_duration_s: 120      # measured window is at least this long (proposal: >= 2 min)
+  min_waves: 2             # each concurrent "slot" issues at least this many requests
+  max_waves: 400
+  warmup_output_len: 64    # short unmeasured wave at the run's concurrency
+  idle_s: 15               # idle power with the model loaded, measured before every run
+  cooldown_s: 5
+  trace_interval_ms: 100   # power trace used to cross-check the NVML energy counter
+  repetitions: 3
+  agreement_tolerance: 0.05  # counter vs trace must agree within 5%
+  use_zeus: true
+
+server:
+  port: 8000
+  gpu_memory_utilization: 0.90
+  max_model_len: 2176      # 1024 + 1024 + headroom
+  max_num_seqs: 64
+  startup_timeout_s: 1500
+  # Prefix caching off: prompts are cycled, and cache hits would fake cheap prefill.
+  extra_args: ["--no-enable-prefix-caching", "--seed", "0"]
+
+models:
+  granite-3.3-8b:
+    hf_id: ibm-granite/granite-3.3-8b-instruct    # NorthPole rack paper [10]
+    params_b: 8.17
+    unquantized_params_b: 0.20   # tied embedding stays 16-bit after quantization
+    num_layers: 40
+    num_kv_heads: 8
+    head_dim: 128
+  llama-3-8b:
+    hf_id: meta-llama/Meta-Llama-3-8B             # WaferLLM [11]; gated, needs HF token
+    params_b: 8.03
+    unquantized_params_b: 1.05   # embedding + lm_head stay 16-bit
+    num_layers: 32
+    num_kv_heads: 8
+    head_dim: 128
+
+precisions:
+  bf16:
+    checkpoint: hf               # serve hf_id directly
+    weight_bits: 16
+    kv_bits: 16
+    vllm_args: ["--dtype", "bfloat16"]
+  fp8:
+    # W8A8 FP8 (dynamic per-token activations). L4 (sm89) runs it natively;
+    # A6000 (sm86) has no FP8 units, so vLLM falls back to weight-only FP8 Marlin.
+    checkpoint: "checkpoints/{model}-fp8-dynamic"
+    quant_scheme: FP8_DYNAMIC
+    weight_bits: 8
+    kv_bits: 16
+    vllm_args: ["--dtype", "bfloat16"]
+  int4:
+    # INT4 weights (GPTQ W4A16, Marlin kernels) + 8-bit (FP8) KV cache.
+    checkpoint: "checkpoints/{model}-w4a16-gptq"
+    quant_scheme: W4A16
+    weight_bits: 4
+    kv_bits: 8
+    vllm_args: ["--dtype", "bfloat16", "--kv-cache-dtype", "fp8"]
+  # Optional ablation (not in the default grid): INT4 weights with a 16-bit KV
+  # cache, to separate the weight effect from the KV-cache effect.
+  int4-kv16:
+    checkpoint: "checkpoints/{model}-w4a16-gptq"
+    quant_scheme: W4A16
+    weight_bits: 4
+    kv_bits: 16
+    vllm_args: ["--dtype", "bfloat16"]
+
+gpus:
+  l4:
+    match: "L4"                 # substring of the NVML device name
+    memory_gb: 24
+    mem_bw_gbs: 300
+    tdp_w: 72
+    bf16_tflops: 121          # dense, spec sheet (used only by the time planner)
+    arch: "Ada Lovelace (sm89), GDDR6"
+  a6000:
+    match: "RTX A6000"
+    memory_gb: 48
+    mem_bw_gbs: 768
+    tdp_w: 300
+    bf16_tflops: 155
+    arch: "Ampere (sm86), GDDR6"
+
+grid:
+  models: [granite-3.3-8b, llama-3-8b]
+  precisions: [bf16, fp8, int4]
+  batches: [1, 4, 16, 28, 64]   # 28 = NorthPole's batch
+  phases: [decode, prefill]     # prefill = same prompts, max_tokens=1
+  # Batches above the server's KV-cache capacity cannot run at that concurrency
+  # (vLLM would queue them). Skip them and add one run at the largest batch that fits.
+  skip_over_capacity: true
+  include_capacity_point: true
+
+accuracy:
+  gpu_memory_utilization: 0.85
+  max_model_len: 4096
+  batch_size: auto
+  seed: 0
+  limit: null                   # e.g. 500 to subsample while debugging
+  tasks:
+    - {name: gsm8k, num_fewshot: 5}
+    - {name: arc_challenge, num_fewshot: 25}
+    - {name: hellaswag, num_fewshot: 10}
+    - {name: mmlu, num_fewshot: 5}
