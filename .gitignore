@@ -1,0 +1,11 @@
+__pycache__/
+*.egg-info/
+.venv*/
+.pytest_cache/
+checkpoints/*
+!checkpoints/.gitkeep
+cache/
+results/raw/
+results/traces/
+results/logs/
+results/smoke/

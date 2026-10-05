@@ -1,0 +1,6 @@
+# Separate venv for producing quantized checkpoints (llm-compressor can pin a
+# different torch/transformers than vLLM).
+llmcompressor
+transformers
+datasets
+accelerate

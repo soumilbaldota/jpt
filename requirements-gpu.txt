@@ -1,0 +1,16 @@
+# Serving + measurement environment. Install on the GPU machine:
+#   pip install -r requirements-gpu.txt && pip install -e .
+# After the first successful run, freeze exact versions here (pip freeze > ...)
+# and use the SAME versions on L4 and A6000 so only the hardware differs.
+vllm
+zeus
+nvidia-ml-py
+transformers
+datasets
+lm-eval[vllm]
+aiohttp
+psutil
+pyyaml
+numpy
+pandas
+matplotlib

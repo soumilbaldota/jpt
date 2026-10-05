@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jpt"
+version = "0.1.0"
+description = "Joules per token, like for like: hardware x precision x batching for LLM inference"
+requires-python = ">=3.10"
+dependencies = ["pyyaml", "numpy", "pandas", "matplotlib", "aiohttp", "psutil"]
+
+[project.optional-dependencies]
+# Serving / measurement environment (GPU machines). Pin exact versions in
+# requirements-gpu.txt once the first GPU run works; every result file also
+# records the installed versions.
+gpu = ["vllm", "zeus", "nvidia-ml-py", "transformers", "datasets", "lm-eval[vllm]"]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
