@@ -22,7 +22,7 @@ def test_factor_ratios_multiplicative():
 
 
 def test_shapley_recovers_separable_factors():
-    sh = shapley(_grid(), "J", baseline=("l4", "bf16", 1))
+    sh = shapley(_grid(gpu_f={"a6000": 1.0, "l40s": 0.5}), "J", baseline=("a6000", "bf16", 1))
     row = sh.iloc[0]
     assert math.isclose(row.gpu_factor, 2.0) and math.isclose(row.precision_factor, 2.5)
     assert math.isclose(row.batch_factor, 10.0) and math.isclose(row.total_ratio, 50.0)

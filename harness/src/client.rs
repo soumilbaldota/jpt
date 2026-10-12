@@ -268,15 +268,34 @@ pub async fn run_load<B: Backend>(backend: &B, pool: &PromptPool, p: &LoadParams
     let records: RefCell<Vec<RequestRecord>> = RefCell::new(vec![]);
     let samples: RefCell<Vec<(f64, BTreeMap<String, f64>)>> = RefCell::new(vec![]);
     let rounds: Cell<Option<u32>> = Cell::new(p.fixed_waves);
+    let exited = Cell::new(false);
     let failed: RefCell<Option<String>> = RefCell::new(None);
     let done = tokio::sync::Notify::new();
 
     let t_start = hooks.on_start();
     let worker = |w: usize| {
-        let (records, rounds, failed) = (&records, &rounds, &failed);
+        let (records, rounds, exited, failed) = (&records, &rounds, &exited, &failed);
         async move {
             let mut k = 0u32;
-            while rounds.get().is_none_or(|r| k < r) && failed.borrow().is_none() {
+            loop {
+                if failed.borrow().is_some() {
+                    break;
+                }
+                if let Some(r) = rounds.get() {
+                    if k >= r {
+                        // The first worker to finish its last wave may extend everyone's wave count
+                        // if the window is still short (later requests were faster than the first).
+                        // No worker has exited yet, so all still issue the same number of requests.
+                        let el = now_s() - t_start;
+                        if p.fixed_waves.is_none() && !exited.get() && el < p.min_duration_s && r < p.max_waves {
+                            let need = (p.min_duration_s / (el / k as f64)).ceil() as u32;
+                            rounds.set(Some(need.max(r + 1).min(p.max_waves)));
+                            continue;
+                        }
+                        exited.set(true);
+                        break;
+                    }
+                }
                 let prompt = pool.next().to_vec();
                 let mut rec = RequestRecord { worker: w, seq: k, t_send: now_s(), ..Default::default() };
                 backend.request(&mut rec, &prompt, p.max_tokens).await;
@@ -344,5 +363,31 @@ mod tests {
         assert!(r.records.iter().all(|x| x.ok && x.output_tokens == 16));
         assert!(r.t_end - r.t_start >= 0.3);
         assert!(!r.metric_samples.is_empty());
+    }
+
+    /// First request slow, the rest fast: the window must still reach min_duration with
+    /// every worker issuing the same number of requests.
+    #[test]
+    fn window_extends_when_later_requests_are_faster() {
+        struct Slowfirst(MockBackend, Cell<bool>);
+        impl Backend for Slowfirst {
+            async fn request(&self, rec: &mut RequestRecord, prompt: &[u32], max_tokens: u32) {
+                if !self.1.replace(true) {
+                    tokio::time::sleep(Duration::from_millis(150)).await;
+                }
+                self.0.request(rec, prompt, max_tokens).await
+            }
+            async fn scrape_metrics(&self) -> Option<BTreeMap<String, f64>> {
+                None
+            }
+        }
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let be = Slowfirst(MockBackend::new(), Cell::new(false));
+        let pool = PromptPool::random(8, 8, 0);
+        let p = LoadParams { concurrency: 1, max_tokens: 2, min_duration_s: 0.5, min_waves: 1, max_waves: 100000,
+                             fixed_waves: None, scrape_interval_s: 0.05 };
+        let r = rt.block_on(run_load(&be, &pool, &p, &mut NoHooks)).unwrap();
+        assert!(r.t_end - r.t_start >= 0.5, "window {}", r.t_end - r.t_start);
+        assert!(r.records.len() > 4);
     }
 }
