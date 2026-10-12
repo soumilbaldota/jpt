@@ -156,3 +156,21 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
   concurrency, token counts, capacity parse, kernel notes); (2) then `sbatch` ~8 workers
   (`scripts/worker.sbatch`, half with `--extra-precisions int4-kv16`); (3) accuracy jobs once
   checkpoints exist; (4) literature Q2 meanwhile; (5) analysis; (6) paper.
+
+### 2026-10-12 17:20 — CP2: two blocking issues found and fixed on the first A6000 job
+* **NVML energy counter is perturbed by polling on the RTX A6000 (driver 575.57).** In the pilot
+  sensor check, with the counter read every 100 ms, it reported ~255 W while
+  GetPowerUsage/instant power read ~299 W at the 300 W cap (steady diff 14.6%). During a 1 ms
+  counter-polling window, it advanced at ~30 W under the same load. Fix: the counter is read only at
+  window edges (`measurement.trace_counter: false`; Python PowerSampler `read_counter=False`).
+  Pilot data moved unmodified to `results/sensor_pilot/`. Characterisation job per GPU type:
+  `scripts/counter_test.sbatch` (jobs 13361062-5) -> `results/sensor/<gpu>/counter_poll__<job>.json`.
+  **Decide after it runs:** if the edges-only counter matches board power at the cap, keep Zeus
+  as the headline. If not, the counter covers less than the board (e.g. no GDDR6), so report
+  board power (trace) as primary on that GPU and say so in the paper.
+* **vLLM failed to start**: PyPI torchcodec 0.17.0 is a CUDA 13 build (libnvrtc.so.13), and vLLM
+  imports it at startup. Fixed with `torchcodec==0.17.0+cpu` (in setup_python.sh + lock).
+* Done: granite/llama FP8 checkpoints (`checkpoints/*-fp8-dynamic`); INT4 GPTQ running (13360700/702).
+  Literature Q2 table entered (commit 75bc438). Paper: intro + method drafted (`paper/`).
+* Queued: first experiment A6000 13361076 (resubmitted), FP8-capable 13360704.
+* Next: inspect the counter-test + first-experiment outputs, then fan out workers.
