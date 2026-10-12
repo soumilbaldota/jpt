@@ -57,46 +57,51 @@ def cmd_normalize(path: Path):
     print(df[["id", "system", "reported_value", "reported_unit", "j_per_token", "normalization_note"]].to_string())
 
 
-def closest_run(pub: dict, ours: pd.DataFrame) -> tuple[pd.Series | None, list[str]]:
-    """Closest decode summary row: same weight bits if possible, then nearest batch (log)."""
+PREC_BITS = {"bf16": (16, 16), "fp8": (8, 16), "int4": (4, 8), "int4-kv16": (4, 16)}
+
+
+def closest_cell(pub: dict, ours: pd.DataFrame) -> tuple[pd.Series | None, list[str]]:
+    """Closest of our decode cells on ONE GPU: same model if possible, then closest weight bits
+    (KV bits break ties between INT4 variants), then nearest batch on a log scale."""
     if ours.empty:
-        return None, ["no measured runs yet"]
-    bits = {"bf16": 16, "fp8": 8, "int4": 4, "int4-kv16": 4}
-    d = ours.copy()
-    d["wbits"] = d.precision.map(bits)
-    wb, b = _num(pub.get("weight_bits")), _num(pub.get("batch"))
-    model = str(pub.get("model") or "").lower()
-    d["score"] = 0.0
+        return None, ["no measured runs"]
+    d = ours[ours.precision.isin(PREC_BITS)].copy()
+    if d.empty:
+        return None, ["no comparable precision"]
+    d["wbits"] = d.precision.map(lambda p: PREC_BITS[p][0])
+    d["kvbits"] = d.precision.map(lambda p: PREC_BITS[p][1])
+    wb, kv, b = _num(pub.get("weight_bits")), _num(pub.get("kv_bits")), _num(pub.get("batch"))
+    pmodel = str(pub.get("model") or "").lower()
+    d["same_model"] = d.model.map(lambda m: m in pmodel)
+    d["score"] = (~d.same_model) * 100.0
     if wb:
         d["score"] += (np.log2(d.wbits) - math.log2(wb)).abs() * 10
+    if kv:
+        d["score"] += (np.log2(d.kvbits) - math.log2(kv)).abs()
     if b:
         d["score"] += (np.log2(d.batch) - math.log2(b)).abs()
-    d["score"] += d.model.map(lambda m: 0 if m.split("-")[0] in model else 5)
-    best = d.sort_values(["score", "j_per_output_token_mean"]).iloc[0]
-
+    best = d.sort_values(["score", "batch"]).iloc[0]
     diffs = []
-    if not any(k in model for k in [best.model.split("-")[0]]):
+    if not best.same_model:
         diffs.append(f"model: {pub.get('model')} vs {best.model}")
     if wb and wb != best.wbits:
         diffs.append(f"weights: {wb:g}-bit vs {best.wbits}-bit")
-    kv = _num(pub.get("kv_bits"))
-    our_kv = 8 if best.precision == "int4" else 16
-    if kv and kv != our_kv:
-        diffs.append(f"KV cache: {kv:g}-bit vs {our_kv}-bit")
+    if kv and kv != best.kvbits:
+        diffs.append(f"KV: {kv:g}-bit vs {best.kvbits}-bit")
+    if best.precision == "fp8":
+        diffs.append("our FP8 is W8A8 on Ada/Hopper/Blackwell, weight-only on the A6000")
     if b and b != best.batch:
         diffs.append(f"batch: {b:g} vs {best.batch}")
     if not b:
         diffs.append("batch: not reported")
-    for k, ours_v in [("input_len", 1024), ("output_len", 1024)]:
+    for k in ["input_len", "output_len"]:
         v = _num(pub.get(k))
-        if v and v != ours_v:
-            diffs.append(f"{k}: {v:g} vs {ours_v}")
+        if v and v != 1024:
+            diffs.append(f"{k}: {v:g} vs 1024")
+    if not _num(pub.get("input_len")):
+        diffs.append("sequence lengths: not reported as 1k/1k" if str(pub.get("phase")) != "decode" else "context: 4K (published) vs 1k+1k")
     bnd = str(pub.get("boundary") or "unknown")
-    if bnd != "card":
-        diffs.append(f"boundary: {bnd} vs GPU board (NVML)")
-    ph = str(pub.get("phase") or "")
-    if ph and ph != "decode":
-        diffs.append(f"phase: {ph} vs decode (incl. prefill)")
+    diffs.append(f"boundary: {bnd} vs GPU board measured by NVML")
     return best, diffs
 
 
@@ -104,32 +109,45 @@ def cmd_compare(path: Path, results: Path, include_unverified: bool):
     pub = pd.read_csv(path, dtype=str)
     if not include_unverified:
         pub = pub[pub.status.str.strip().str.lower() == "verified"]
-    summ_path = results / "analysis" / "summary.csv"
-    ours = pd.read_csv(summ_path) if summ_path.exists() else pd.DataFrame()
+    a = results / "analysis"
+    ours = pd.read_csv(a / "summary.csv") if (a / "summary.csv").exists() else pd.DataFrame()
+    split = pd.read_csv(a / "decode_split.csv") if (a / "decode_split.csv").exists() else pd.DataFrame()
     if not ours.empty:
         ours = ours[ours.phase == "decode"]
+        if not split.empty:  # decode-only J/token, for published figures that are decode-only (TPOT-based)
+            ours = ours.merge(split[["gpu", "model", "precision", "batch", "decode_only_j_per_output_token"]],
+                              on=["gpu", "model", "precision", "batch"], how="left")
     rows = []
     for _, r in pub.iterrows():
         r = r.to_dict()
-        best, diffs = closest_run(r, ours)
         j = _num(r.get("j_per_token"))
-        row = {"id": r["id"], "system": r["system"], "ref": r["ref"], "model": r["model"],
-               "boundary": r["boundary"], "published_j_per_token": j}
-        if best is not None:
-            row.update({"our_run": f"{best.gpu}/{best.model}/{best.precision}/b{best.batch}",
-                        "our_j_per_token": best.j_per_output_token_mean,
-                        "ratio_ours_over_published": best.j_per_output_token_mean / j if j else None,
-                        "orders_of_magnitude": math.log10(best.j_per_output_token_mean / j) if j else None})
-        row["differences_not_corrected"] = "; ".join(diffs)
-        rows.append(row)
+        base = {"id": r["id"], "system": r["system"], "ref": r["ref"], "published_model": r.get("model"),
+                "phase": r.get("phase"), "boundary": r["boundary"], "published_j_per_token": j,
+                "status": r.get("status")}
+        if j is None or ours.empty:
+            rows.append({**base, "our_gpu": None, "differences_not_corrected": "context only (not convertible to J/token)" if j is None else "no runs"})
+            continue
+        for gpu, sub in ours.groupby("gpu"):
+            best, diffs = closest_cell(r, sub)
+            if best is None:
+                continue
+            use_decode_only = str(r.get("phase")) == "decode" and pd.notna(best.get("decode_only_j_per_output_token"))
+            our_j = best.decode_only_j_per_output_token if use_decode_only else best.j_per_output_token_mean
+            rows.append({**base, "our_gpu": gpu, "our_cell": f"{best.model}/{best.precision}/b{best.batch}",
+                         "our_metric": "decode-only" if use_decode_only else "end-to-end",
+                         "our_j_per_token": our_j, "ratio_ours_over_published": our_j / j,
+                         "log10_ratio": math.log10(our_j / j), "differences_not_corrected": "; ".join(diffs)})
     out = pd.DataFrame(rows)
-    (results / "analysis").mkdir(parents=True, exist_ok=True)
-    out.to_csv(results / "analysis" / "published_comparison.csv", index=False)
+    a.mkdir(parents=True, exist_ok=True)
+    out.to_csv(a / "published_comparison.csv", index=False)
     from .analyze import _md
 
-    (results / "analysis" / "published_comparison.md").write_text(
-        "# Q2 — published figures next to our closest run\n\nDifferences are listed, not corrected.\n\n" + _md(out))
-    print(out.to_string() if not out.empty else "no (verified) published rows yet")
+    note = "" if include_unverified else " Only rows with status=verified."
+    (a / "published_comparison.md").write_text(
+        "# Q2 — published figures next to our closest run (per GPU type)\n\n"
+        "Differences are listed, not corrected. Published figures entered from the papers; "
+        f"rows with status=entered are not yet human-verified.{note}\n\n" + _md(out))
+    print(out.to_string() if not out.empty else "no published rows")
 
 
 def main(argv=None):
