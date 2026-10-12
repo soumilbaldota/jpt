@@ -1,0 +1,38 @@
+\documentclass[10pt,twocolumn]{article}
+\usepackage[margin=0.75in]{geometry}
+\usepackage{times}
+\usepackage[T1]{fontenc}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage[table]{xcolor}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf}
+\setlength{\tabcolsep}{4pt}
+\newcommand{\Jt}{J/token}
+% Numbers in the results come from paper/generated.tex (written by `python -m jpt.paper`
+% from results/analysis/*.csv); none is typed by hand.
+\IfFileExists{generated.tex}{\input{generated.tex}}{}
+
+\title{Separating Sources of Energy Efficiency in LLM Inference:\\Comparing Hardware, Precision, and Batching}
+\author{Soumil Baldota (ssb2234) \and Ansen Shia (as8008)\\
+\small Scaling LLMs: Systems, Optimization, and Emerging Paradigms, Fall 2026}
+\date{}
+
+\begin{document}
+\maketitle
+
+\input{sections/abstract}
+\input{sections/intro}
+\input{sections/method}
+\input{sections/results}
+\input{sections/q2}
+\input{sections/discussion}
+
+\bibliographystyle{abbrvnat}
+\bibliography{refs}
+\end{document}

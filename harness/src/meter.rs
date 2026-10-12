@@ -71,6 +71,8 @@ pub struct NvmlSource {
     pub index: u32,
     pub uuid: String,
     instant_ok: AtomicBool,
+    /// Read the energy counter in trace samples (window edges always read it).
+    pub trace_counter: bool,
 }
 
 /// NVML index of the GPU this job was given. NVML ignores CUDA_VISIBLE_DEVICES; under
@@ -105,7 +107,7 @@ impl NvmlSource {
         let d = nvml()?.device_by_index(index).context("device handle")?;
         let uuid = d.uuid()?;
         d.total_energy_consumption().context("energy counter not supported on this GPU")?;
-        Ok(NvmlSource { index, uuid, instant_ok: AtomicBool::new(true) })
+        Ok(NvmlSource { index, uuid, instant_ok: AtomicBool::new(true), trace_counter: false })
     }
 
     fn dev(&self) -> nvml_wrapper::Device<'static> {
@@ -137,7 +139,7 @@ impl PowerSource for NvmlSource {
             t,
             power_w,
             power_instant_w,
-            energy_mj: d.total_energy_consumption().map(|e| e as f64).unwrap_or(f64::NAN),
+            energy_mj: if self.trace_counter { d.total_energy_consumption().map(|e| e as f64).unwrap_or(f64::NAN) } else { f64::NAN },
             sm_clock_mhz: nan_on_err(d.clock_info(Clock::SM)),
             mem_clock_mhz: nan_on_err(d.clock_info(Clock::Memory)),
             temp_c: nan_on_err(d.temperature(TemperatureSensor::Gpu)),
@@ -170,6 +172,7 @@ impl PowerSource for NvmlSource {
             "vbios": s(d.vbios_version()),
             "compute_capability": cc,
             "power_instant_supported": self.instant_ok.load(Ordering::Relaxed),
+            "trace_counter": self.trace_counter,
         })
     }
 

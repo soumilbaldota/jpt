@@ -19,6 +19,9 @@ measurement:
   repetitions: 3
   agreement_tolerance: 0.05  # counter vs trace must agree within 5%
   use_zeus: true
+  # Energy counter read at window edges only (as Zeus does). Reading it in every 100 ms
+  # trace sample biased it low on the RTX A6000; see src/jpt/counter_test.py.
+  trace_counter: false
 
 server:
   port: 8000

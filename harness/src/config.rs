@@ -35,6 +35,10 @@ pub struct Measurement {
     pub repetitions: u32,
     pub agreement_tolerance: f64,
     pub use_zeus: bool,
+    /// Also read the energy counter in every trace sample. Off by default: on the RTX A6000
+    /// (driver 575) frequent counter reads made the counter under-report (src/jpt/counter_test.py).
+    #[serde(default)]
+    pub trace_counter: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

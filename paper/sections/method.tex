@@ -1,0 +1,96 @@
+\section{Methodology}
+\label{sec:method}
+
+\subsection{Measurement architecture}
+Each GPU job runs two processes (Fig.~\ref{fig:hld}). vLLM~0.30.0 serves the model through
+its OpenAI-compatible API. A separate measurement process, written in Rust, generates load
+and reads energy. It never creates a CUDA context, so it adds no work to the GPU, and it
+reads the board's energy out-of-band through NVML. The measurement process has three parts.
+\emph{Load generator:} $B$ closed-loop workers stream \texttt{/v1/completions} requests.
+Prompts are 1{,}024 WikiText-103 tokens sent as token ids. \texttt{ignore\_eos} and
+\texttt{min\_tokens} force exactly 1{,}024 output tokens, and the server's usage report
+confirms both counts for every request. Per-token arrival times give TTFT and TPOT on the
+same monotonic clock as the power samples.
+\emph{Energy meter:} a Zeus~\cite{you2023zeus} window over the measured interval gives the
+headline energy. The raw NVML total-energy counter is read at the same window edges, and a
+background thread samples \texttt{nvmlDeviceGetPowerUsage} (and the instantaneous-power
+field where the driver has it) every 100\,ms, giving an independent integrated estimate.
+\emph{Server scraper:} it polls vLLM's \texttt{/metrics} every second to confirm that the
+running batch equals $B$ with no queueing or preemption. The KV-cache capacity and the
+kernels vLLM selected are parsed from its startup log.
+
+\IfFileExists{../docs/figures/fig_methodology_hld.pdf}{%
+\begin{figure}[t]\centering
+\includegraphics[width=\linewidth]{../docs/figures/fig_methodology_hld.pdf}
+\caption{Measurement architecture: vLLM and the measurement process share one GPU job;
+energy is read out-of-band through NVML.}\label{fig:hld}\end{figure}}{}
+
+\subsection{Run protocol and metrics}
+One vLLM server is started per (GPU, model, precision). Against it we run every
+(repetition, batch, phase), shuffling the batch order in each repetition so thermal drift
+is not aliased onto batch size. Each run measures 15\,s of idle power with the model loaded,
+runs one unmeasured warmup wave at the run's concurrency, then a measured window of at least
+120\,s. The number of requests per worker is fixed once the first request completes, and it
+is extended only before any worker has finished. The window therefore holds only whole
+requests, every worker issues the same number, and energy and token counts cover exactly the
+same interval. Prefill-only runs use the same prompts and batch with \texttt{max\_tokens}\,=\,1.
+Each cell is repeated three times. We report
+\begin{align*}
+\text{\Jt} &= E/N_\text{out},\qquad
+\text{idle-subtracted} = (E - P_\text{idle}T)/N_\text{out},\\
+\text{decode-only} &= (E - n_\text{req}E_\text{prefill})/N_\text{out},
+\end{align*}
+where $E_\text{prefill}$ is the per-request energy of the matching prefill-only run (not
+idle-subtracted, so decode-only includes idle power the same way $E$ does). We also report
+throughput, TTFT, TPOT, mean power, clocks, temperature and memory.
+
+\paragraph{Validity rule.} A run enters the analysis only if (a)~the integrated 100\,ms trace
+agrees with the NVML counter within 5\%, (b)~every request returned exactly 1{,}024 prompt
+and output tokens, and (c)~the window lasted at least 120\,s. Excluded runs are listed, never
+edited.
+
+\subsection{Sensor validation}
+Following Yang et~al.~\cite{yang2024nvml}, the first job on each GPU type characterises the
+sensor with a synthetic BF16 matmul load before any serving. The tests cover counter-vs-trace
+agreement at idle and steady load, the update period of the power reading, the
+instantaneous-power field and the energy counter, the step response (which reveals the
+averaging window), and square-wave loads with periods from 10\,ms to 2\,s. Every job also
+records a 45\,s \emph{board fingerprint}: idle power and energy per fixed $4096^3$ matmul. This
+quantifies board-to-board variation within a GPU type, because different (model,
+precision) groups may run on different physical boards.
+
+\subsection{Models, precisions and GPUs}
+\emph{Models.} Granite-3.3-8B-Instruct (the NorthPole rack paper's
+model~\cite{debole2025northpole}) and Llama-3-8B (WaferLLM's model~\cite{he2025waferllm}),
+at pinned revisions with SHA-256-verified weights.
+\emph{Precisions.} BF16; FP8 (dynamic per-token W8A8, from llm-compressor); and INT4 weights
+(GPTQ~\cite{frantar2023gptq} W4A16, group size 128, 512 UltraChat calibration samples, Marlin
+kernels) with an 8-bit (FP8) KV cache. FP8 runs as W8A8 on GPUs with FP8 tensor cores, but
+as weight-only FP8 (Marlin) on the Ampere RTX A6000. The FP8 effect is therefore reported
+per GPU and never pooled. An ablation (E5) serves the INT4 weights with a 16-bit KV cache to
+separate the weight effect from the KV effect.
+\emph{GPUs.} The proposal paired an L4 with an RTX A6000, but our cluster (Columbia
+Insomnia) has no L4. Measurement jobs therefore take whichever supported GPU is free and
+detect its type (RTX A6000, L40S, L40, H100 PCIe, RTX PRO 6000 Blackwell). One (GPU,
+model, precision) group always runs on a single board. The A6000 is the anchor for GPU
+ratios. Server settings are pinned on every GPU: \texttt{max\_model\_len}\,=\,2{,}176,
+\texttt{max\_num\_seqs}\,=\,64, \texttt{max\_num\_batched\_tokens}\,=\,8{,}192, prefix caching
+off, and 90\% memory utilisation. Batches above a GPU's KV-cache capacity are skipped and
+replaced by the largest batch that fits.
+
+\subsection{Analysis}
+\emph{Q1.} For each model, the effect of a factor is the ratio of \Jt{} between its worst and
+best setting. It is computed separately in every cell where the other two factors are fixed,
+and we report the median and range across cells, so interactions stay visible. Each cell
+value is the mean of its valid repetitions, and the ratio's relative uncertainty propagates
+the cells' coefficients of variation. We also give each GPU's \Jt{} relative to the A6000 at
+the same model, precision and batch. An exact three-player Shapley split in log space
+attributes the total change from A6000\,$\cdot$\,BF16\,$\cdot$\,batch~1 to any fully
+measured target to the three levers, independent of the order in which they are applied. A
+log-linear main-effects fit gives multiplicative effects, and its $R^2$ shows how close to
+multiplicative the levers are.
+\emph{Q2.} For each published figure we choose our run with the same model if one exists
+(Granite for NorthPole, Llama-3-8B for WaferLLM), then the closest precision and batch. We
+list the published value with its boundary (chip, card, server, facility), precision, batch
+and power source (measured, rated or provisioned) next to ours and the ratio, without
+correcting for any difference.
