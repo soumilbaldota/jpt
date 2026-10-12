@@ -1,4 +1,6 @@
-"""GPU energy measurement.
+"""GPU energy measurement in Python, used only by the sensor characterisation
+(jpt.sensor_check). The measurement harness itself is Rust (harness/src/meter.rs) and
+computes the same quantities.
 
 Three independent views of the same window:
   * Zeus [16] window energy (NVML total-energy counter on Volta+; the headline number),
@@ -105,7 +107,7 @@ class PowerSampler(threading.Thread):
         self.h = self.nv.nvmlDeviceGetHandleByIndex(nvml_index)
         self.interval = interval_s
         self.samples: list[tuple] = []
-        self._stop = threading.Event()
+        self._stop_evt = threading.Event()
         self._instant_field = getattr(self.nv, "NVML_FI_DEV_POWER_INSTANT", None)
 
     def read(self) -> tuple:
@@ -130,13 +132,13 @@ class PowerSampler(threading.Thread):
 
     def run(self):
         nxt = time.perf_counter()
-        while not self._stop.is_set():
+        while not self._stop_evt.is_set():
             self.samples.append(self.read())
             nxt += self.interval
-            self._stop.wait(max(0.0, nxt - time.perf_counter()))
+            self._stop_evt.wait(max(0.0, nxt - time.perf_counter()))
 
     def stop(self):
-        self._stop.set()
+        self._stop_evt.set()
         self.join(timeout=5)
 
 
@@ -222,6 +224,9 @@ class NvmlEnergyMeter:
         t, p = self.trace_columns()
         dur = w.t1 - w.t0
         trace_j = integrate_power(t, p, w.t0, w.t1)
+        pi = [x[2] for x in self.sampler.samples]
+        ok = [(a, b) for a, b in zip(t, pi) if b == b]
+        trace_inst_j = integrate_power([a for a, _ in ok], [b for _, b in ok], w.t0, w.t1) if ok else float("nan")
         primary = w.zeus_j if w.zeus_j == w.zeus_j else w.counter_j  # NaN check
         inside = [s for s in self.sampler.samples if w.t0 <= s[0] <= w.t1]
         return {
@@ -232,6 +237,8 @@ class NvmlEnergyMeter:
             "counter_j": w.counter_j,
             "trace_j": trace_j,
             "trace_vs_counter": rel_diff(trace_j, w.counter_j),
+            "trace_instant_j": trace_inst_j,
+            "trace_instant_vs_counter": rel_diff(trace_inst_j, w.counter_j),
             "zeus_vs_counter": rel_diff(w.zeus_j, w.counter_j),
             "mean_power_w": primary / dur if dur > 0 else float("nan"),
             "max_power_w": max((s[1] for s in inside), default=float("nan")),
@@ -257,56 +264,3 @@ class NvmlEnergyMeter:
 
 def _avg(xs):
     return sum(xs) / len(xs) if xs else float("nan")
-
-
-# ---------------------------------------------------------------- mock
-
-
-class MockEnergyMeter(NvmlEnergyMeter):
-    """Synthetic meter for laptop tests: power = idle + k * active requests (saturating)."""
-
-    def __init__(self, activity=lambda: 0, trace_interval_s: float = 0.01, idle_w=20.0, **_):
-        self.activity = activity
-        self.idle_w = idle_w
-        self.zeus, self.zeus_error, self.nvml_index = None, "mock", -1
-        self._energy = 0.0
-        self._last = time.perf_counter()
-        self._lock = threading.Lock()
-        meter = self
-
-        class _S(threading.Thread):
-            def __init__(s):
-                super().__init__(daemon=True)
-                s.samples, s._stop, s.interval = [], threading.Event(), trace_interval_s
-
-            def run(s):
-                while not s._stop.is_set():
-                    meter._advance()
-                    t = time.perf_counter()
-                    p = meter._power()
-                    s.samples.append((t, p, p, meter._energy * 1000, 1500, 6000, 50, 10.0, 90))
-                    s._stop.wait(s.interval)
-
-            def stop(s):
-                s._stop.set()
-                s.join(timeout=5)
-
-        self.sampler = _S()
-
-    def _power(self):
-        a = self.activity()
-        return self.idle_w + 50.0 * min(1.0, a / 8) + 2.0 * a ** 0.5
-
-    def _advance(self):
-        with self._lock:
-            now = time.perf_counter()
-            self._energy += self._power() * (now - self._last)
-            self._last = now
-
-    def _counter_j(self):
-        self._advance()
-        return self._energy
-
-    def info(self):
-        return {"name": "MOCK GPU", "uuid": "mock", "driver": "mock", "zeus": False,
-                "zeus_error": "mock", "nvml_index": -1}

@@ -67,7 +67,7 @@ def load_accuracy(results: Path) -> pd.DataFrame:
         for task, metrics in d["results"].items():
             for k, v in metrics.items():
                 if isinstance(v, (int, float)) and "stderr" not in k and k != "alias":
-                    rows.append({"model": d["model"], "precision": d["precision"], "task": task,
+                    rows.append({"model": d["model"], "precision": d["precision"], "gpu": d.get("gpu", "unknown"), "task": task,
                                  "metric": k.split(",")[0], "filter": (k.split(",") + [""])[1],
                                  "value": v, "stderr": metrics.get(k.replace(",", "_stderr,", 1))})
     return pd.DataFrame(rows)
@@ -387,7 +387,7 @@ def main(argv=None):
         "## Batch limits from KV-cache capacity\n", _md(cap),
         "## Decode-phase table\n", _md(tbl),
         "## Prefill / decode split\n", _md(split),
-        "## Accuracy\n", _md(acc.pivot_table(index=["model", "precision"], columns=["task", "metric"],
+        "## Accuracy\n", _md(acc.pivot_table(index=["model", "precision", "gpu"], columns=["task", "metric"],
                                               values="value").reset_index() if not acc.empty else acc),
         "## Figures\n",
         *[f"![{p.stem}](figures/{p.name})\n" for p in sorted((out / "figures").glob("*.png"))],

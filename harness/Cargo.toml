@@ -1,0 +1,22 @@
+[package]
+name = "jpt"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.104"
+chrono = "0.4.45"
+clap = { version = "4.6.7", features = ["derive"] }
+flate2 = "1.1.10"
+futures-util = "0.3.34"
+libc = "0.2.190"
+nvml-wrapper = "0.13.0"
+regex = "1.13.1"
+reqwest = { version = "0.13.5", default-features = false, features = ["stream", "json"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+serde_yaml = "0.9.34"
+tokio = { version = "1.53.2", features = ["rt", "macros", "time", "sync", "process", "signal", "fs", "io-util"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"

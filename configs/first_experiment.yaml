@@ -1,10 +1,10 @@
-# Proposal §7 "first experiment": Granite BF16 on the L4 at batch 1 and 8.
+# Proposal §7 "first experiment": Granite BF16 at batch 1 and 4 (proposal §7; run on the first GPU of each kind).
 # Pass criterion: NVML energy counter and the 100 ms power trace agree within 5%.
 base: experiment.yaml
 grid:
   models: [granite-3.3-8b]
   precisions: [bf16]
-  batches: [1, 8]
+  batches: [1, 4]
   phases: [decode, prefill]
   include_capacity_point: false
 measurement:

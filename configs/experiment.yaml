@@ -11,7 +11,7 @@ workload:
 measurement:
   min_duration_s: 120      # measured window is at least this long (proposal: >= 2 min)
   min_waves: 2             # each concurrent "slot" issues at least this many requests
-  max_waves: 400
+  max_waves: 100000       # prefill at batch 1 needs ~1,000+ requests to fill 120 s
   warmup_output_len: 64    # short unmeasured wave at the run's concurrency
   idle_s: 15               # idle power with the model loaded, measured before every run
   cooldown_s: 5
@@ -25,6 +25,8 @@ server:
   gpu_memory_utilization: 0.90
   max_model_len: 2176      # 1024 + 1024 + headroom
   max_num_seqs: 64
+  # Fixed explicitly: vLLM's default depends on GPU memory, which would differ across cards.
+  max_num_batched_tokens: 8192
   startup_timeout_s: 1500
   # Prefix caching off: prompts are cycled, and cache hits would fake cheap prefill.
   extra_args: ["--no-enable-prefix-caching", "--seed", "0"]
@@ -32,13 +34,18 @@ server:
 models:
   granite-3.3-8b:
     hf_id: ibm-granite/granite-3.3-8b-instruct    # NorthPole rack paper [10]
+    revision: 51dd4bc2ade4059a6bd87649d68aa11e4fb2529b
+    path: models/granite-3.3-8b-instruct          # scripts/download_models.sh (SHA-256 verified)
     params_b: 8.17
     unquantized_params_b: 0.20   # tied embedding stays 16-bit after quantization
     num_layers: 40
     num_kv_heads: 8
     head_dim: 128
   llama-3-8b:
-    hf_id: meta-llama/Meta-Llama-3-8B             # WaferLLM [11]; gated, needs HF token
+    hf_id: meta-llama/Meta-Llama-3-8B             # WaferLLM [11]
+    # Served from the byte-identical ungated mirror NousResearch/Meta-Llama-3-8B (see CLAUDE.md)
+    revision: 315b20096dc791d381d514deb5f8bd9c8d6d3061
+    path: models/meta-llama-3-8b
     params_b: 8.03
     unquantized_params_b: 1.05   # embedding + lm_head stay 16-bit
     num_layers: 32
@@ -47,7 +54,7 @@ models:
 
 precisions:
   bf16:
-    checkpoint: hf               # serve hf_id directly
+    checkpoint: base             # serve models.<model>.path
     weight_bits: 16
     kv_bits: 16
     vllm_args: ["--dtype", "bfloat16"]
@@ -76,20 +83,50 @@ precisions:
     vllm_args: ["--dtype", "bfloat16"]
 
 gpus:
-  l4:
-    match: "L4"                 # substring of the NVML device name
-    memory_gb: 24
-    mem_bw_gbs: 300
-    tdp_w: 72
-    bf16_tflops: 121          # dense, spec sheet (used only by the time planner)
-    arch: "Ada Lovelace (sm89), GDDR6"
+  # Insomnia has no L4 (proposal); workers take whichever of these is free.
+  # match = substring of the NVML device name (longest match wins).
   a6000:
     match: "RTX A6000"
     memory_gb: 48
     mem_bw_gbs: 768
     tdp_w: 300
     bf16_tflops: 155
-    arch: "Ampere (sm86), GDDR6"
+    arch: "Ampere (sm86), GDDR6, no FP8 tensor cores"
+  l40s:
+    match: "L40S"
+    memory_gb: 48
+    mem_bw_gbs: 864
+    tdp_w: 350
+    bf16_tflops: 362
+    arch: "Ada Lovelace (sm89), GDDR6"
+  l40:
+    match: "L40"
+    memory_gb: 48
+    mem_bw_gbs: 864
+    tdp_w: 300
+    bf16_tflops: 181
+    arch: "Ada Lovelace (sm89), GDDR6"
+  h100:
+    match: "H100"
+    memory_gb: 80
+    mem_bw_gbs: 2000
+    tdp_w: 350
+    bf16_tflops: 756
+    arch: "Hopper (sm90), HBM2e (PCIe)"
+  rtxpro6000:
+    match: "RTX PRO 6000"
+    memory_gb: 96
+    mem_bw_gbs: 1792
+    tdp_w: 600
+    bf16_tflops: 500
+    arch: "Blackwell (sm120), GDDR7"
+  l4:                         # proposal's card; not on Insomnia (kept for `jpt.plan`)
+    match: "NVIDIA L4"
+    memory_gb: 24
+    mem_bw_gbs: 300
+    tdp_w: 72
+    bf16_tflops: 121
+    arch: "Ada Lovelace (sm89), GDDR6"
 
 grid:
   models: [granite-3.3-8b, llama-3-8b]
