@@ -157,7 +157,7 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
   (`scripts/worker.sbatch`, half with `--extra-precisions int4-kv16`); (3) accuracy jobs once
   checkpoints exist; (4) literature Q2 meanwhile; (5) analysis; (6) paper.
 
-### 2026-10-12 17:20 — CP2: two blocking issues found and fixed on the first A6000 job
+### 2026-10-12 17:05 — CP2: two blocking issues found and fixed on the first A6000 job
 * **NVML energy counter is perturbed by polling on the RTX A6000 (driver 575.57).** In the pilot
   sensor check, with the counter read every 100 ms, it reported ~255 W while
   GetPowerUsage/instant power read ~299 W at the 300 W cap (steady diff 14.6%). During a 1 ms
@@ -175,7 +175,7 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
 * Queued: first experiment A6000 13361076 (resubmitted), FP8-capable 13360704.
 * Next: inspect the counter-test + first-experiment outputs, then fan out workers.
 
-### 2026-10-12 17:40 — CP3: everything queued behind the first-experiment gate
+### 2026-10-12 17:11 — CP3: everything queued behind the first-experiment gate
 * Gate: `src/jpt/gate.py` (proposal §7). The CPU job 13361118 runs after the A6000 first
   experiment 13361076 (`afterany`). The 12 grid workers depend on it with `afterok`:
   A6000 13361121-26, other GPUs (l40s|l40|h100|R6000) 13361127-32. All run with
