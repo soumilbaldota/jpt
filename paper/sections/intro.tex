@@ -1,0 +1,32 @@
+\section{Introduction}
+Once a large language model (LLM) is deployed, its energy per generated token sets both its
+serving cost and how many users a power-limited data center can serve. During decode, each
+token requires reading the model weights and the KV cache from off-chip memory, so data
+movement dominates. Three levers reduce this cost. \emph{Batching} amortizes each weight read
+over more tokens. \emph{Lower precision} shrinks the bytes moved per token. \emph{Hardware}
+with more on-chip memory or bandwidth (TPU~v4~\cite{jouppi2023tpuv4},
+NorthPole~\cite{modha2023northpole,appuswamy2024northpole,debole2025northpole},
+wafer-scale chips~\cite{he2025waferllm}, Groq's SRAM pipelines~\cite{bitar2026ship}) keeps
+more data close to compute.
+
+Published comparisons usually change several levers at once and draw the measurement
+boundary differently. WaferLLM's decode energy advantage on Llama-3-8B ranges from parity
+with one A100 to about $7\times$ over sixteen~\cite{he2025waferllm}. Google's median Gemini
+prompt costs 0.10 or 0.24\,Wh depending on the boundary~\cite{elsworth2025google}. The
+reported savings are therefore hard to attribute to a single source.
+
+We measure GPU energy per output token for two 8B models (Granite-3.3-8B-Instruct and
+Llama-3-8B) on vLLM~\cite{kwon2023vllm}. We change one lever at a time across a full grid of
+GPU type, precision (BF16, FP8, INT4 weights) and batch size (1--64), with the same
+1{,}024-token prompts and outputs everywhere. We ask:
+\textbf{Q1:} roughly how much does \Jt{} change with GPU type, precision and batch size,
+each with the other two held fixed?
+\textbf{Q2:} are our \Jt{} values within the same order of magnitude as published figures
+for NorthPole, WaferLLM, SHIP and TPU~v4, and which setup differences (precision, batch,
+boundary) explain the gaps?
+
+Our contributions are (i)~a measurement harness that never opens a CUDA context and
+cross-checks three energy readings per run (Zeus~\cite{you2023zeus}, the raw NVML counter,
+and a 100\,ms power trace); (ii)~a factor-by-factor decomposition of \Jt{} with uncertainties
+and an exact Shapley split; and (iii)~a published-figure table that lists each figure's
+boundary and setup next to our closest run, without "correcting" the differences.

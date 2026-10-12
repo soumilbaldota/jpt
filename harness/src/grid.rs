@@ -255,7 +255,8 @@ pub fn make_meter(cfg: &Config, mock: Option<&MockBackend>, cuda_index: usize) -
     let mut m = match mock {
         Some(be) => Meter::new(std::sync::Arc::new(crate::meter::MockSource::new(be.active.clone())), dt / 10.0, None),
         None => {
-            let src = crate::meter::NvmlSource::new(cuda_index)?;
+            let mut src = crate::meter::NvmlSource::new(cuda_index)?;
+            src.trace_counter = cfg.measurement.trace_counter;
             let zeus = cfg.measurement.use_zeus.then(|| {
                 crate::zeus::Zeus::spawn(&python(), &root().join("py/zeus_sidecar.py").display().to_string(), cuda_index)
             });

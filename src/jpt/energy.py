@@ -101,11 +101,12 @@ TRACE_FIELDS = ["t", "power_w", "power_instant_w", "energy_mj", "sm_clock_mhz",
 class PowerSampler(threading.Thread):
     """Polls NVML at a fixed interval and stores samples in memory."""
 
-    def __init__(self, nvml_index: int, interval_s: float = 0.1):
+    def __init__(self, nvml_index: int, interval_s: float = 0.1, read_counter: bool = False):
         super().__init__(daemon=True)
         self.nv = _nvml()
         self.h = self.nv.nvmlDeviceGetHandleByIndex(nvml_index)
         self.interval = interval_s
+        self.read_counter = read_counter  # off by default: frequent counter reads biased it (A6000)
         self.samples: list[tuple] = []
         self._stop_evt = threading.Event()
         self._instant_field = getattr(self.nv, "NVML_FI_DEV_POWER_INSTANT", None)
@@ -122,7 +123,7 @@ class PowerSampler(threading.Thread):
                     pi = fv.value.uiVal / 1000.0
             except Exception:
                 self._instant_field = None
-        e = nv.nvmlDeviceGetTotalEnergyConsumption(h)
+        e = nv.nvmlDeviceGetTotalEnergyConsumption(h) if self.read_counter else float("nan")
         sm = nv.nvmlDeviceGetClockInfo(h, nv.NVML_CLOCK_SM)
         mem = nv.nvmlDeviceGetClockInfo(h, nv.NVML_CLOCK_MEM)
         temp = nv.nvmlDeviceGetTemperature(h, nv.NVML_TEMPERATURE_GPU)

@@ -15,6 +15,9 @@ case "${1:?serve|quant}" in
     [ -d .venv ] || uv venv --python 3.12 .venv
     uv pip install --python .venv/bin/python "${IDX[@]}" "vllm @ $VLLM_WHL" "torch==2.13.0+cu129" \
       zeus nvidia-ml-py "lm-eval[vllm]" huggingface_hub pandas matplotlib pyyaml pytest
+    # PyPI torchcodec 0.17.0 is built for CUDA 13 (needs libnvrtc.so.13) and vLLM imports it at
+    # startup; the CPU build has the same ABI for torch 2.13 and is enough (no audio here).
+    uv pip install --python .venv/bin/python "torchcodec==0.17.0+cpu" --index-url https://download.pytorch.org/whl/cpu --no-deps
     uv pip freeze --python .venv/bin/python > envs/requirements-serve.lock.txt ;;
   quant)
     [ -d .venv-quant ] || uv venv --python 3.12 .venv-quant
