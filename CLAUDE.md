@@ -174,3 +174,18 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
   Literature Q2 table entered (commit 75bc438). Paper: intro + method drafted (`paper/`).
 * Queued: first experiment A6000 13361076 (resubmitted), FP8-capable 13360704.
 * Next: inspect the counter-test + first-experiment outputs, then fan out workers.
+
+### 2026-10-12 17:40 — CP3: everything queued behind the first-experiment gate
+* Gate: `src/jpt/gate.py` (proposal §7). The CPU job 13361118 runs after the A6000 first
+  experiment 13361076 (`afterany`). The 12 grid workers depend on it with `afterok`:
+  A6000 13361121-26, other GPUs (l40s|l40|h100|R6000) 13361127-32. All run with
+  `--extra-precisions int4-kv16` (E5 after the grid). **If the gate fails, the workers sit in
+  DependencyNeverSatisfied**: read `results/logs/slurm/jpt-gate_13361118.out`, fix, rerun
+  first.sbatch + gate, `scancel` the stale workers and resubmit.
+* Accuracy (E4): bf16 13361134/37; fp8 on A6000 13361135/38; fp8 on FP8-capable 13361136/39;
+  int4 13361140/41 (afterok on quant 13360700/702).
+* Counter-polling tests: 13361062 (A6000), 63 (L40S/L40), 64 (H100), 65 (RTX PRO 6000).
+* FP8-capable first experiment 13360704 still queued (it is not a gate for the workers; the
+  per-run 5% rule + per-GPU sensor check apply).
+* Next: inspect gate output + counter tests; then monitor workers (`jpt status`); analysis;
+  paper (sections/results.tex, q2.tex, discussion.tex, abstract.tex still to write).
