@@ -9,3 +9,11 @@ results/raw/
 results/traces/
 results/logs/
 results/smoke/
+.tools/
+.venv-quant/
+models/*
+!models/MANIFEST.json
+checkpoints/*.tmp
+harness/target/
+results/claims/
+results/accuracy/lm_eval_raw/

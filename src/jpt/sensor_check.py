@@ -1,6 +1,7 @@
 """NVML power-sensor characterisation (proposal risk 1; after Yang et al. [1]).
 
-    python -m jpt.sensor_check --out results/sensor/l4
+    python -m jpt.sensor_check --out results/sensor/<gpu>
+    python -m jpt.sensor_check --fingerprint --out results/boards/<gpu>__<uuid>__<job>.json
 
 Tests (synthetic matmul load; run on an otherwise idle GPU, no vLLM):
   1. idle / steady-load power: energy counter vs. 100 ms power trace
@@ -10,6 +11,10 @@ Tests (synthetic matmul load; run on an otherwise idle GPU, no vLLM):
   4. square-wave load at periods 10 ms .. 2 s (50% duty): does the counter / trace
      still give the same mean power when the load changes faster than the sensor?
 Writes summary.json and the raw polling traces.
+
+--fingerprint (run by every Slurm worker before vLLM starts): 15 s idle and 30 s of the
+same matmul load, giving idle power and energy per matmul for this physical board, so
+board-to-board variation within a GPU type can be quantified.
 """
 from __future__ import annotations
 
@@ -45,11 +50,15 @@ class Load:
     def mm(self):
         self.torch.mm(self.a, self.b, out=self.c)
 
-    def busy(self, seconds: float):
+    def busy(self, seconds: float) -> int:
+        """Back-to-back matmuls for `seconds`; returns how many ran."""
         end = time.perf_counter() + seconds
+        n = 0
         while time.perf_counter() < end:
             self.mm()
             self.torch.cuda.synchronize()
+            n += 1
+        return n
 
     def square(self, period: float, duration: float, duty: float = 0.5):
         end = time.perf_counter() + duration
@@ -79,7 +88,10 @@ def main(argv=None):
     ap.add_argument("--steady-s", type=float, default=30)
     ap.add_argument("--square-s", type=float, default=20)
     ap.add_argument("--periods", nargs="*", type=float, default=[0.01, 0.025, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0])
+    ap.add_argument("--fingerprint", action="store_true", help="short per-board reference only (--out is a .json file)")
     a = ap.parse_args(argv)
+    if a.fingerprint:
+        return fingerprint(Path(a.out), a.cuda_index)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
 
@@ -101,7 +113,10 @@ def main(argv=None):
     # 1 ---------------------------------------------------------------- idle & steady
     time.sleep(5)
     summary["idle"] = window("idle", lambda: time.sleep(a.steady_s))
-    summary["steady"] = window("steady", lambda: load.busy(a.steady_s))
+    n_mm = []
+    summary["steady"] = window("steady", lambda: n_mm.append(load.busy(a.steady_s)))
+    summary["steady"]["n_matmul"] = n_mm[0]
+    summary["steady"]["j_per_matmul"] = summary["steady"]["energy_j"] / n_mm[0]
     p_idle, p_busy = summary["idle"]["mean_power_w"], summary["steady"]["mean_power_w"]
     time.sleep(5)
 
@@ -161,6 +176,7 @@ def main(argv=None):
         rows.append({"period_s": period, "counter_w": s["mean_power_w"],
                      "trace_w": s["trace_j"] / s["duration_s"],
                      "trace_vs_counter": s["trace_vs_counter"],
+                     "trace_instant_vs_counter": s["trace_instant_vs_counter"],
                      "counter_vs_naive_expected": rel_diff(s["mean_power_w"], expected)})
         time.sleep(3)
     summary["square_wave"] = rows
@@ -172,6 +188,36 @@ def main(argv=None):
     print(f"\nwrote {out}/summary.json")
     print("Pass if steady-load trace/counter < 5% and square-wave trace/counter stays small "
           "for periods >= the update period; note any period where they diverge.")
+
+
+def fingerprint(path: Path, cuda_index: int = 0, idle_s: float = 15, busy_s: float = 30):
+    import torch
+
+    meter = NvmlEnergyMeter(cuda_index, 0.1, use_zeus=False)
+    load = Load()
+    meter.start()
+    time.sleep(3)
+    w = meter.begin("idle")
+    time.sleep(idle_s)
+    meter.end(w)
+    idle = meter.summarize(w)
+    load.busy(3)  # ramp clocks before the measured window
+    w = meter.begin("busy")
+    n = load.busy(busy_s)
+    meter.end(w)
+    busy = meter.summarize(w)
+    meter.close()
+    rec = {"gpu": meter.info(), "torch": torch.__version__, "matmul": "bf16 4096x4096x4096",
+           "matmul_ms": load.mm_s * 1e3, "idle_w": idle["mean_power_w"], "busy_w": busy["mean_power_w"],
+           "n_matmul": n, "j_per_matmul": busy["energy_j"] / n,
+           "j_per_matmul_idle_sub": (busy["energy_j"] - idle["mean_power_w"] * busy["duration_s"]) / n,
+           "busy_mean_sm_clock_mhz": busy["mean_sm_clock_mhz"], "busy_max_temp_c": busy["max_temp_c"],
+           "idle": idle, "busy": busy}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(rec, indent=1, default=str))
+    print(f"fingerprint: idle {rec['idle_w']:.1f} W, busy {rec['busy_w']:.1f} W, "
+          f"{rec['j_per_matmul'] * 1e3:.2f} mJ/matmul, trace/counter {busy['trace_vs_counter'] * 100:.2f}%")
+    return 0
 
 
 if __name__ == "__main__":

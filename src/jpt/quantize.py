@@ -16,7 +16,7 @@ import json
 import time
 from pathlib import Path
 
-from .config import checkpoint_path, load_config
+from .config import ROOT, checkpoint_path, load_config
 
 
 def calibration_set(tok, n: int, seq_len: int, seed: int = 0):
@@ -46,16 +46,21 @@ def main(argv=None):
     a = ap.parse_args(argv)
 
     cfg = load_config(a.config)
-    hf_id = cfg["models"][a.model]["hf_id"]
+    mcfg = cfg["models"][a.model]
+    src = ROOT / mcfg["path"]  # local, SHA-256-verified copy (models/MANIFEST.json)
     scheme = cfg["precisions"][a.precision]["quant_scheme"]
     out = Path(a.out or checkpoint_path(cfg, a.model, a.precision))
+    if (out / "jpt_quantization.json").exists():
+        print(f"have {out}")
+        return
+    tmp = out.with_name(out.name + ".tmp")  # renamed at the end: a partial checkpoint is never visible
 
     import torch
     from llmcompressor import oneshot
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    tok = AutoTokenizer.from_pretrained(hf_id)
-    model = AutoModelForCausalLM.from_pretrained(hf_id, torch_dtype=torch.bfloat16, device_map="auto")
+    tok = AutoTokenizer.from_pretrained(src)
+    model = AutoModelForCausalLM.from_pretrained(src, dtype=torch.bfloat16, device_map="auto")
     t0 = time.time()
     if scheme == "FP8_DYNAMIC":
         from llmcompressor.modifiers.quantization import QuantizationModifier
@@ -75,14 +80,23 @@ def main(argv=None):
         oneshot(model=model, dataset=ds, recipe=recipe, max_seq_length=a.seq_len,
                 num_calibration_samples=a.samples)
 
-    out.mkdir(parents=True, exist_ok=True)
-    model.save_pretrained(out, save_compressed=True)
-    tok.save_pretrained(out)
-    (out / "jpt_quantization.json").write_text(json.dumps({
-        "source": hf_id, "scheme": scheme, "method": a.method if scheme != "FP8_DYNAMIC" else "rtn",
+    import shutil
+
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
+    model.save_pretrained(tmp, save_compressed=True)
+    tok.save_pretrained(tmp)
+    from importlib.metadata import version
+
+    (tmp / "jpt_quantization.json").write_text(json.dumps({
+        "source": mcfg["hf_id"], "source_path": str(src), "source_revision": mcfg.get("revision"), "scheme": scheme,
+        "versions": {p: version(p) for p in ["llmcompressor", "compressed-tensors", "torch", "transformers"]},
+        "gpu": torch.cuda.get_device_name(0), "method": a.method if scheme != "FP8_DYNAMIC" else "rtn",
         "calibration": None if scheme == "FP8_DYNAMIC" else
         {"dataset": "HuggingFaceH4/ultrachat_200k", "samples": a.samples, "seq_len": a.seq_len},
         "minutes": (time.time() - t0) / 60}, indent=1))
+    shutil.rmtree(out, ignore_errors=True)
+    tmp.rename(out)
     print(f"saved {out}")
 
 

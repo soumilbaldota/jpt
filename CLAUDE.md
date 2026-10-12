@@ -1,0 +1,132 @@
+# CLAUDE.md — Joules per Token (operational plan + checkpoint)
+
+**Read this whole file first in every session, then resume from the last entry in
+"Checkpoint log" (bottom).** README.md "Current state" mirrors it for humans.
+
+Project: *Separating Sources of Energy Efficiency in LLM Inference: Comparing Hardware,
+Precision, and Batching* (Scaling LLMs, Fall 2026; Soumil Baldota ssb2234, Ansen Shia as8008).
+Task given 2026-10-11 ~14:10 ET: complete the whole proposal (all experiments, Q1 + Q2
+analysis) on Insomnia, then write the paper. Budget: 12 h wall clock, so finish by about
+2026-10-12 02:00 ET.
+
+## Hard rules
+
+1. **Rust for everything we write** (the user asked for this). Python is used only where a
+   third-party tool requires it: the vLLM server, llm-compressor (quantization), lm-eval
+   (accuracy), and a ~30-line Zeus sidecar (`py/zeus_sidecar.py`). The Rust binary `jpt`
+   launches and drives all of them.
+2. **Never create, edit or "fix" measured data** (`results/raw`, `results/traces`,
+   `results/sensor`, `results/accuracy`). Analysis only reads them. A bad run is rerun
+   or excluded by a rule stated in the paper, never edited (proposal §10).
+3. A run is valid only if trace and counter agree within 5% (proposal A.2). The analysis
+   reports exclusions; it never drops data silently.
+4. Every run records its provenance: GPU UUID, host, driver, package versions, vLLM
+   command, kernel lines, and the git commit of the harness.
+5. Results must be reproducible: pinned versions (`envs/*.lock.txt`, `Cargo.lock`),
+   pinned model revisions plus SHA-256 (`models/MANIFEST.json`), and seeded prompts.
+6. Published figures (Q2) are entered from the paper text with an exact source location
+   and `entered_by=claude`, `status=entered`. A human must verify them (`status=verified`);
+   the paper says which rows are still unverified.
+7. Commit at every milestone (small commits; never commit models, venvs or `results/raw`).
+
+## Environment facts (verified 2026-10-11)
+
+* Slurm account `edu`. Use `-p short --qos=h012` (priority 200, max 12 h; PreemptMode=REQUEUE,
+  so jobs can be requeued and every stage must resume).
+* GPU types: `A6000` (Ampere sm86, 48 GB GDDR6, 300 W), `l40s` (Ada sm89, 48 GB, 350 W),
+  `l40` (Ada sm89, 48 GB, 300 W), `h100` (Hopper, 80 GB HBM3), `R6000` = **RTX PRO 6000
+  Blackwell Server Edition** (sm120, 96 GB GDDR7, 600 W). **No L4 on Insomnia.**
+* **ins082 has a broken A6000** (NVML: "Unable to determine the device handle"). All jobs use
+  `--exclude=ins082`. The worker also checks NVML at startup and exits non-zero if it fails.
+* Driver 575.57.08 (CUDA ≤ 12.9). PyPI's default torch/vLLM are CUDA 13 and will not run.
+  We use `vllm-0.30.0+cu129` (GitHub release wheel) and `torch==2.13.0+cu129`.
+* /insomnia001 is 99% full (~100 GB free, shared with everyone). Keep the footprint small.
+  Node-local `/local` (200 GB) is used for scratch.
+* No HF token. Llama-3-8B is gated, so we use `NousResearch/Meta-Llama-3-8B`. It is byte-identical:
+  the git object ids of all LFS pointer files equal the official `meta-llama/Meta-Llama-3-8B`
+  ones (checked 2026-10-11), and we verify the SHA-256 after download.
+* Tools live in the repo (gitignored): `.tools/` (rustup, cargo, uv, python), `.venv`
+  (serve), `.venv-quant`, `models/`, `checkpoints/`, `cache/`. `source scripts/env.sh`.
+
+## Deviations from the proposal (decided; the paper must state them)
+
+1. **GPUs.** There is no L4, and the user said "pick any GPU that is available, instead of
+   sticking to a GPU". Workers take any free GPU (A6000, L40S, L40, H100, RTX PRO 6000) and
+   detect its type. One (GPU type, model, precision) group always runs on a single board.
+   Priority: complete the A6000 (anchor, no FP8 units) plus at least one FP8-capable card
+   (Ada or Blackwell). Others are best-effort. Board-to-board variation is measured with a
+   per-job "board fingerprint" (idle power, J per fixed matmul).
+2. **Memory limits batch** (L4 24 GB) cannot be measured directly. Instead: (a) report the KV
+   capacity vLLM logs on each card; (b) optional E6 ablation, a 24 GB memory cap on a 48 GB
+   card; (c) analytic L4 capacity from `jpt plan`.
+3. **Harness in Rust** (NVML through `nvml-wrapper`; load generator in tokio/reqwest).
+   Zeus runs as a Python sidecar on the same NVML counter (headline energy). The Rust
+   counter read and the 100 ms trace are the cross-checks, as in proposal A.1.
+4. **First experiment = the grid's own Granite BF16 batch {1, 4} runs** (same run ids),
+   run first on the first GPU and checked against the 5% gate before workers fan out.
+   (The old config said batch 8; the proposal text says 4.)
+5. **FP8 accuracy is GPU-dependent.** W8A8 on Ada/Blackwell/Hopper and weight-only on the
+   A6000 are different numerics, so FP8 accuracy is run on both kinds of card.
+
+## Experiment plan (status in the checkpoint log)
+
+Workload: 1,024-token WikiText prompts sent as token ids; exactly 1,024 output tokens
+(`ignore_eos`, `min_tokens`); prefix caching off; seed 0. Batches {1, 4, 16, 28, 64}.
+Phases: decode, and prefill-only (`max_tokens=1`). 3 repetitions, with the batch order
+shuffled per repetition. Each run: 15 s idle, 1 warmup wave, a measured window ≥ 120 s
+of whole requests, then 5 s cooldown.
+
+| id | what | where | output |
+|---|---|---|---|
+| E0 | sensor characterisation (steady, update period, step, square wave 10 ms–2 s) | first job on each GPU type | `results/sensor/<gpu>/` |
+| E1 | FP8-dynamic + W4A16-GPTQ checkpoints (llm-compressor) | any GPU | `checkpoints/` + `MANIFEST` |
+| E2 | first experiment: Granite BF16, batch 1 and 4, 3 reps; must pass 5% | first FP8-capable GPU and the A6000 | `results/raw` |
+| E3 | full grid: 2 models × {bf16, fp8, int4} × 5 batches × 2 phases × 3 reps | every GPU type we get | `results/raw`, `results/traces` |
+| E4 | accuracy: gsm8k(5), arc_challenge(25), hellaswag(10), mmlu(5) | 6 (model, precision) + FP8 on both kinds of card | `results/accuracy` |
+| E5 | ablation: INT4 weights with a 16-bit KV cache (`int4-kv16`) | A6000 + one other | `results/raw` |
+| E6 | ablation (optional): 24 GB memory cap (L4-like capacity) | one 48 GB card | `results/raw` |
+| Q2 | published figures [3, 6–12] → `literature/published_figures.csv` | login node | `results/analysis/published_comparison.*` |
+| A | `jpt analyze`: summary, decode split, factor ratios, Shapley, main effects, figures | login node | `results/analysis/` |
+| P | paper (`paper/main.tex` → `paper/main.pdf`) | login node | |
+
+## Code map (Rust crate at repo root; binary `target/release/jpt`)
+
+```
+src/main.rs        CLI: models | plan | sensor | grid | worker | accuracy | quantize | analyze | published | status
+src/config.rs      YAML (+ base inheritance), RunSpec, run ids, enumeration
+src/nvml.rs        NVML meter: 100 ms sampler thread, energy counter windows, trace .csv.gz
+src/zeus.rs        Zeus sidecar client (py/zeus_sidecar.py)
+src/server.rs      vLLM process, /health, startup-log parsing (KV capacity, kernel lines)
+src/client.rs      closed-loop streaming load generator, /metrics scraper
+src/bench.rs       one run: idle → warmup → measured window → JSON (atomic write)
+src/grid.rs        (model, precision) groups, capacity-aware batch plan, resumable
+src/worker.rs      Slurm worker: detect GPU, claim group (O_EXCL claim files), run, repeat
+src/sensor.rs      E0 microbenchmarks; matmul load through cudarc/cuBLAS
+src/workload.rs    WikiText → exact 1,024-token prompts (HF `tokenizers` crate)
+src/models.rs      download pinned HF revisions + SHA-256 manifest
+src/analyze/*.rs   Q1 tables + figures (plotters)
+src/published.rs   Q2 normalisation + closest-run table
+py/                zeus_sidecar.py, quantize.py (llm-compressor). Third-party glue only.
+scripts/           env.sh, setup_python.sh, *.sbatch
+```
+
+## Resume protocol (do this at the start of every session)
+
+1. `source scripts/env.sh`; read the last checkpoint below; `git log --oneline | head`.
+2. `squeue -u ssb2234 -n <jpt-*>`: what is running or queued. Tail `results/logs/slurm/*`.
+3. `target/release/jpt status`: per (gpu, model, precision) runs done/expected, failed
+   gates, claims (stale claims are re-claimable automatically).
+4. Continue with the first unchecked item in the checkpoint's "Next" list. Never delete
+   results to "start clean"; use `--force` only for a specific, documented rerun.
+5. Append a new checkpoint entry (time, what changed, next steps) and update README.
+
+## Checkpoint log (append only; newest last)
+
+### 2026-10-11 14:40 — CP0: plan written
+* Done: surveyed cluster (GPU types, broken ins082, driver 575/CUDA 12.9, disk 99%);
+  installed rustup (1.99) + uv (0.13) into `.tools/`; verified the Llama mirror; started
+  the `.venv` build (vLLM 0.30.0+cu129).
+* Next: (1) Rust crate: models downloader → start downloads; (2) quant venv + E1 jobs;
+  (3) Rust harness (nvml, client, server, bench, grid, worker, sensor) with mock tests;
+  (4) E0 + E2 on the first GPU, inspect by hand; (5) fan out workers (E3); (6) E4 accuracy jobs;
+  (7) literature Q2; (8) analysis; (9) paper.
