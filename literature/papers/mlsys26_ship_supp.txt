@@ -1,0 +1,312 @@
+
+=== PAGE 1 ===
+SHIP: SRAM-based Huge Inference Pipelines for Fast LLM Serving
+APPENDIX
+AO PERATIONAL INTENSITY OF GQA
+Table 3 describes the operational intensity (OI) of MatMul
+operations in Grouped Query Attention (GQA) (Ainslie
+et al., 2023) Transformer inference. Concurrent user count
+(U) is made distinct from batch (B) in order to separate the
+notion of batching in decode versus batching tokens from
+within a single user’s prompt in preﬁll.
+MatMul Operational Intensity
+Operation (FLOPs/Byte)
+Q, K, V , O B
+QK→, PV B
+U · nh
+nkv
+FFN1/2/3 max
+(
+B · ea
+er
+, 1
+)
+Table 3.Operational intensity (OI) of MatMul operations in GQA
+Transformer inference.B: batch;U: concurrent users;nh: atten-
+tion heads;nkv: KV heads;ea: active experts;er: routed experts.
+ea = er =1 for non-MoEs. U = B when performing decode
+only. U =1 when performing preﬁll-only on a single prompt.
+Assuming 2-byte data type.
+BC OMMUNICATION COLLECTIVE
+ALGORITHMS
+Three different AllReduce algorithms are considered by the
+LPU compiler: RedBcast (Algorithm1), TiledRedBcast
+(Algorithm 2), and PAARD (Algorithm3). Each algorithm
+can be interpreted with the following terms:
+• Each LPUi holds a partial sumxi. AllReduce com-
+putes R = ∑xi and distributesR to all LPUs.
+• A tensor can be “sliced” into equally sized sub-tensors.
+Slice s of a tensorxi is denoted byxi[s].
+• A node is an LPU node withN =8 LPUs. Point-
+to-point connection between LPUs of different nodes
+are called “bridge” links. There areB bridge links
+between two LPU nodes.
+• TRANSMIT is a point-to-point transmit of a tensor.
+• A BROADCAST of a tensor from LPUi consists of
+TRANSMIT s of the tensor to all LPUs connected toi.
+• A GATHER of tensors to LPUi consists ofTRANSMIT s
+of those tensors to LPUi.
+• REDUCE of tensorsa, b, cis R = a + b + c.
+The three algorithms present a spectrum of latency-versus-
+bandwidth tradeoffs:
+• RedBcast uses fewest hops but transmits most data.
+When tensor sizes are low, the performance of the
+collective is limited by hop latency; thus, the compiler
+chooses RedBcast to minimize the hops.
+• TiledRedBcast transmits less data than RedBcast at the
+cost of an additional hop. For moderate sized tensors,
+Algorithm 1RedBcast
+input xi[S] on LPUi, S =1
+Step 1: Reduce within node
+for allnode n do
+for allLPU i → n do
+BROADCAST xi ↑ n
+end for
+for allLPU i → n do
+ri ↓ REDUCE ({xj : j → n})
+end for
+end for
+Step 2: Gather across nodes
+for allnodes m, n, m ↔= n do
+tmn ↓ TRANSMIT ri ↑ n (over bridge links)
+BROADCAST tmn ↑ n
+end for
+Step 3: Reduce to ﬁnal sum
+for allnode n do
+for allLPU i → n do
+Ri ↓ REDUCE ({ri}↗{ tmn : m ↔= n})
+end for
+end for
+Algorithm 2TiledRedBcast
+input xi[S] on LPUi, S =8
+Step 1: Reduce within node
+for allnode n do
+for allLPU i → n do
+GATHER ({xj[i]: j → n}) ↑ i
+ri[i] ↓ REDUCE ({xj[i]: j → n})
+end for
+for allLPU i → n do
+BROADCAST ri[i] ↑ n
+end for
+end for
+Step 2: Gather across nodes
+for allnodes m, n, m ↔= n do
+tmn ↓ TRANSMIT rm ↑ n (over bridge links)
+BROADCAST tmn within n
+end for
+Step 3: Reduce to ﬁnal sum
+for allnode n do
+for allLPU i → n do
+Ri ↓ REDUCE ({ri}↗{ tmn : m ↔= n})
+end for
+end for
+the bandwidth advantage outweighs the cost of the
+additional hop.
+• PAARD uses 3 more hops than TiledRedBcast, but is
+more bandwidth efﬁcient; it is aware of constrained
+(“bridge”) links and transmits less data both overall
+and on the constrained links.
+=== PAGE 2 ===
+SHIP: SRAM-based Huge Inference Pipelines for Fast LLM Serving
+Algorithm 3PAARD
+input xi[N][B] on LPUi
+for allnode nd do
+Step 1: Reduce and gather to bridge links per node
+for allnode ns ↔= nd do
+bridges = { bridge fromns to nd }
+for allbridge b do
+GATHER ({xj[nd][b]: j → ns}) ↑ b
+gb ↓ REDUCE ({xj[nd][b]: j → ns})
+tb ↓ TRANSMIT gb ↑ nd
+end for
+end for
+Step 2: Reduction at the destination LPU
+for allbridge b =( i, j) do
+pj[b] ↓ REDUCE ({xj[nd][b]}↗{ tb})
+end for
+Step 3: Reduce at destination node
+for allLPU i → nd do
+GATHER ({pj[i]: j → nd}) ↑ i
+Ri[i] ↓ REDUCE ({pj[i]: j → nd})
+end for
+for allLPU i → nd do
+BROADCAST Ri[i] ↑ nd
+end for
+end for
+Step 4: AllGather
+for allnode ns do
+for allnode nd ↔= ns do
+bridges = { bridge fromns to nd }
+for allbridge b do
+tb ↓ TRANSMIT Rb[ns][b] ↑ nd
+end for
+for allLPU i → nd do
+BROADCAST tb ↑ nd (for bridgeb =( j, i))
+end for
+end for
+end for
+CR UNTIME MASK ENCODING VECTOR
+The mask encodingis a vector of integers representing the
+causal bit mask for the attention mechanism. The runtime
+manages the mask encoding, and sends it to the LPU to
+generate the full bit mask for the current given request. The
+mask encoding is sized to the number of pagesP , with
+each element ranging from[0,p a g es i ze] representing the
+context used per page. This representation allows for recon-
+struction of the bit mask without scaling directly with the
+context length, enabling lower runtime overheads from IO.
+Figure 11 shows an example where a prompt of seven tokens
+ﬁrst occupies two pages, fully occupying page 0, then! of
+page 6. Two outputs are generated: the ﬁrst (“fathers”) is
+allocated to the last slot of page 6, before requiring another
+page for the second output (“brought”).
+Prompt: “Four score and seven years ago our”1
+Outputs: “fathers”↑“brought”↑...2 3
+KV pages
+Page 0
+Page 1
+Page 2
+Page 3
+Page 4
+Page 5
+Page 6
+Page 7
+years1 ago1 our1 fathers2
+brought3
+Four1 score1 and1 seven1
+1 mask encoding=[ 4,0,0,0,0,0,3,0]
+2 mask encoding=[ 4,0,0,0,0,0,4,0]
+3 mask encoding=[ 4,0,0,0,1,0,4,0]
+Figure 11.An example prompt and response’smask encodingfor
+a page table withP =8 pages, and apage size =4 tokens.
+On the left, the KV pages allocation is shown for the prompt and
+generated tokens. On the right, the mask encoding vector sent
+from the runtime to the LPU is shown per timestep.
+	  	  
+		
+
+	
+		
+&"
+		
+	
+
+		
+
+	
+		
+	$!&""&
+%"!!""
+$"'&"!
+ #
+	  	  
+		
+
+	
+		
+&"
+"!%"!!!%"
+$"'&"!
+ #
+%&$'&"!"$"&"%!$"'&"!! #&
+Figure 12.Histogram of P:D token ratios in 30 days of production
+requests and 2K sampled requests.
+
+		 
+	
+ 
+	 
+	 
+	 
+	
+'#&*$' *$
+		
+
+	
+
+
+		
+
+
+
+	)&+''+$
+*'&"& ''$
+)',+"'&
+%($
+
+		 
+	
+ 
+	 
+	 
+	 
+	
+'#&*$' *$
+'&*'&"& &*'$
+)',+"'&
+%($
+"*+)",+"'&''&+-+& +!*"&)',+"'&&%($+
+Figure 13.Histogram of context lengths in 30 days of production
+requests and 2K sampled requests.
+DE XPERIMENT METHODOLOGY
+SGLang server was run with--enable-mixed-chunk
+to enable mixed preﬁll+decode batching when chunked pre-
+ﬁll is active (SGLang Documentation, 2025). Under mixed
+chunking, chunked_prefill_size does not act solely
+as a per-request preﬁll chunk size; instead, it functions as
+a shared token budget for each mixed GPU iteration, with
+both preﬁll and decode tokens consuming that budget. We
+therefore treatchunked_prefill_size as the mixed-
+batch token budget (MBTB) in these experiments. The
+max_prefill_tokens parameter is left at its default
+value of 16Ki.
+Preﬁx caching and speculative decoding (SD) are disabled
+to avoid content-dependent performance behavior, ensuring
+isolation of performance characteristics due to P:D and CL.
+=== PAGE 3 ===
+SHIP: SRAM-based Huge Inference Pipelines for Fast LLM Serving
+(a) B200 DGX system throughput (b) B200 DGX decode ot/s/u (c) B200 DGX preﬁll it/s/u
+Figure 14.Measured throughput and latency of serving Qwen3-235B-A22B at varying preﬁll:decode token ratios (P:D) and context
+lengths (CL) for a B200 DGX using SGLang v0.5.8 at different mixed-batch token budgets (MBTB). Relative results normalized to the
+peak measured. Max concurrency limited to 256.
+(a) B200 DGX system throughput (b) B200 DGX decode ot/s/u (c) B200 DGX preﬁll it/s/u
+Figure 15.Measured throughput and latency of serving Qwen3-235B-A22B at varying preﬁll:decode token ratios (P:D) and context
+lengths (CL) for a B200 DGX using vLLM v0.17.1 with default maxnum batched tokens. Relative results normalized to the peak
+measured.
+vLLM experiments in AppendixD.2 are done similarly, but
+with no manual override of vLLM defaults (beyond dis-
+abling preﬁx caching and SD). In all experiments, queuing
+time is removed from it/s/u and TTFT calculations.
+D.1 Production-Sampled Trafﬁc
+To approximate real-world workloads, we performed
+weighted sampling to collect2K (tin,t out) token count pairs
+over 30 days of production trafﬁc for a reasoning MoE
+model and non-reasoning dense model. The samples closely
+ﬁt the observed P:D ratios (Fig.12) and context length dis-
+tributions (Fig.13). Summary statistics for both samples
+are shown in Table4.
+Reasoning MoE Model Non-Reasoning Dense Model
+Context Length P:D Ratio Context Length P:D Ratio
+min 73.00 0 .01 37 .00 0 .06
+mean 3513.48 4 .92 1376 .33 8 .68
+max 101261.00 988 .69 24878 .00 1699 .00
+Table 4.Summary statistics for context length and preﬁll:decode
+token ratio (P:D) for2K sampled requests of production trafﬁc.
+In accordance with privacy laws, real user prompts were
+not recorded. Inputs were generated usingtin random to-
+kens, and outputs constrained via stop-token masking with
+max tokens = tout. Public prompt datasets lacked the
+granularity to match the sampled distribution, and with pre-
+ﬁx caching and speculative decoding disabled, random se-
+quences were sufﬁcient.
+D.2 Other GPU Results
+For completeness, we include here Qwen3-235B-A22B re-
+sults for Section6.1 using SGLang at a smaller client-side
+maximum concurrency of 256, to show that similar trends
+continue to appear across preﬁll:decode token ratios even
+when concurrency limits are set (Fig.14).
+We also include experiment results using vLLM
+(v0.17.1) (vllm project, 2025) in Figure15. Throughput
+trends are similar to SGLang, with varying ot/s/u and it/s/u
+tradeoffs due to the different default scheduling policy
+employed by vLLM.

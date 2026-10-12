@@ -27,3 +27,18 @@ Commands:
 `compare` places each published row next to our closest run and **lists** the
 setup differences (precision, batch, boundary, model, sequence length); it does
 not correct for them.
+
+## Status (2026-10-12)
+
+All rows were entered by Claude from the paper text (PDFs in `literature/papers/`, text
+extracted with `scripts/pdf2txt.py`), with page/table locations. Every row is
+`status=entered` and needs **human verification** (set `verified_by`, `status=verified`).
+The comparison uses `--all` until then, and the paper marks the figures as unverified.
+
+Key caveats recorded per row: NorthPole [10] power is a measured 6-server figure (server
+boundary), and its card figure is only an allocated-envelope upper bound. The HPEC [9] GPU
+rows use rated TDP, not measured power. WaferLLM [11] gives no absolute power, so WSE-2
+power is implied from its own A100/WSE-2 energy ratio with A100 = 400 W. Google [3] reports
+Wh per prompt without token counts, so it is not convertible. SHIP [12] and TPU v4 [7]
+report no inference energy (context only). NorthPole Science 2023 [8] has no LLM workload,
+so no row was entered.
