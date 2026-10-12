@@ -8,11 +8,20 @@ Outputs (results/analysis/):
   summary.csv         mean / std / CV over repetitions per (gpu, model, precision, phase, batch)
   decode_split.csv    decode-only J/token = (E_decode - n_req * E_prefill_per_req) / output tokens
   factor_ratios.csv   Q1: worst/best J/token across one factor, others held fixed
-  shapley.csv         Q1: baseline (L4, BF16, b=1) -> target, log-space Shapley split per factor
+  shapley.csv         Q1: baseline (A6000, BF16, b=1) -> target, log-space Shapley split per factor
+  gpu_vs_anchor.csv   Q1: J/token on each GPU / J/token on the A6000, same model, precision, batch
+  ablation_kv.csv     E5: INT4 + 8-bit KV vs INT4 + 16-bit KV
+  boards.csv          per-job board fingerprints (idle W, J per fixed matmul) and CV within a GPU type
+  sensor.csv          E0 sensor characterisation per GPU type
   main_effects.csv    log-linear main-effects fit (multiplicative factor per level) + R^2
   accuracy.csv        lm-eval scores per (model, precision, task)
   checks.csv          measurement health: trace/counter agreement, concurrency, preemptions
   figures/*.png, report.md
+
+Validity rule (stated in the paper): a run enters the tables only if the 100 ms trace and
+the NVML counter agree within the tolerance (5%), every request returned exactly the
+requested tokens, and the measured window lasted >= min_duration. Excluded runs are
+listed in checks.csv and counted in the report; they are never edited.
 """
 from __future__ import annotations
 
@@ -29,6 +38,10 @@ from .config import RESULTS
 
 KEYS = ["gpu", "model", "precision", "phase", "batch"]
 FACTORS = ["gpu", "precision", "batch"]
+GRID_PRECISIONS = ["bf16", "fp8", "int4"]
+GRID_BATCHES = [1, 4, 16, 28, 64]
+ANCHOR_GPU = "a6000"
+GPU_LABEL = {"a6000": "RTX A6000", "l40s": "L40S", "l40": "L40", "h100": "H100 PCIe", "rtxpro6000": "RTX PRO 6000", "l4": "L4"}
 METRICS = ["j_per_output_token", "j_per_output_token_idle_sub", "j_per_request", "j_per_input_token",
            "output_tok_per_s", "mean_power_w", "idle_power_w", "ttft_mean_s", "tpot_mean_s",
            "peak_mem_used_gb", "effective_concurrency", "duration_s", "trace_vs_counter", "max_temp_c",
@@ -48,10 +61,19 @@ def load_runs(results: Path) -> pd.DataFrame:
             row[f"vllm_{k}"] = v
         srv = d.get("server", {})
         row["max_batch_fits"] = srv.get("max_batch_fits")
-        row["vllm_version"] = d.get("provenance", {}).get("versions", {}).get("vllm")
-        row["gpu_name"] = d.get("provenance", {}).get("gpu_info", {}).get("name")
+        prov = d.get("provenance", {})
+        row["vllm_version"] = prov.get("versions", {}).get("vllm")
+        row["gpu_name"] = prov.get("gpu_info", {}).get("name")
+        row["gpu_uuid"] = prov.get("gpu_info", {}).get("uuid")
+        row["host"] = prov.get("host", {}).get("hostname")
+        row["git_commit"] = prov.get("harness", {}).get("git_commit")
         rows.append(row)
-    return pd.DataFrame(rows)
+    df = pd.DataFrame(rows)
+    if df.empty:
+        return df
+    ok_req = df["all_requests_ok"].fillna(True).astype(bool) if "all_requests_ok" in df else True
+    df["valid"] = df["agreement_ok"].fillna(False).astype(bool) & ok_req & ~df["short_run"].fillna(False).astype(bool)
+    return df
 
 
 def load_capacity(results: Path) -> pd.DataFrame:
@@ -76,6 +98,9 @@ def load_accuracy(results: Path) -> pd.DataFrame:
 # ------------------------------------------------------------------ aggregation
 
 def summarize(runs: pd.DataFrame) -> pd.DataFrame:
+    """Mean/std over repetitions of the VALID runs of each cell."""
+    if "valid" in runs:
+        runs = runs[runs.valid]
     cols = [c for c in METRICS if c in runs]
     g = runs.groupby(KEYS)[cols]
     s = g.mean().add_suffix("_mean").join(g.std().add_suffix("_std")).join(g.size().rename("n_reps"))
@@ -110,13 +135,81 @@ def factor_ratios(df: pd.DataFrame, metric: str) -> pd.DataFrame:
             if grp[f].nunique() < 2:
                 continue
             best, worst = grp.loc[grp[metric].idxmin()], grp.loc[grp[metric].idxmax()]
+            cv = f"{metric}_cv"
+            unc = math.hypot(best.get(cv, float("nan")), worst.get(cv, float("nan")))
             rows.append({"factor": f, **dict(zip(others, key)), "levels": sorted(grp[f].unique().tolist()),
                          "best": best[f], "worst": worst[f], "best_value": best[metric],
-                         "worst_value": worst[metric], "ratio_worst_over_best": worst[metric] / best[metric]})
+                         "worst_value": worst[metric], "ratio_worst_over_best": worst[metric] / best[metric],
+                         "ratio_rel_uncertainty": unc})
     return pd.DataFrame(rows)
 
 
-def shapley(df: pd.DataFrame, metric: str, baseline=("l4", "bf16", 1)) -> pd.DataFrame:
+def gpu_vs_anchor(df: pd.DataFrame, metric: str, anchor: str = ANCHOR_GPU) -> pd.DataFrame:
+    """J/token on each GPU divided by J/token on the anchor GPU (same model, precision, batch)."""
+    a = df[df.gpu == anchor].set_index(["model", "precision", "batch"])[metric]
+    rows = []
+    for _, r in df[df.gpu != anchor].iterrows():
+        k = (r.model, r.precision, r.batch)
+        if k in a.index and pd.notna(a[k]) and pd.notna(r[metric]):
+            rows.append({"gpu": r.gpu, "model": r.model, "precision": r.precision, "batch": r.batch,
+                         "j_gpu": r[metric], f"j_{anchor}": a[k], "ratio_gpu_over_anchor": r[metric] / a[k]})
+    return pd.DataFrame(rows)
+
+
+def ablation_kv(summary: pd.DataFrame, metric: str) -> pd.DataFrame:
+    """E5: INT4 weights with an 8-bit KV cache vs the same weights with a 16-bit KV cache."""
+    d = summary[summary.phase == "decode"].set_index(["gpu", "model", "batch", "precision"])[f"{metric}_mean"]
+    rows = []
+    for (gpu, model, batch, prec), v in d.items():
+        if prec != "int4-kv16":
+            continue
+        k8 = d.get((gpu, model, batch, "int4"))
+        b16 = d.get((gpu, model, batch, "bf16"))
+        rows.append({"gpu": gpu, "model": model, "batch": batch, "j_int4_kv16": v, "j_int4_kv8": k8, "j_bf16": b16,
+                     "kv8_over_kv16": k8 / v if k8 else float("nan"),
+                     "weights_effect_bf16_over_int4kv16": b16 / v if b16 else float("nan")})
+    return pd.DataFrame(rows)
+
+
+def load_boards(results: Path) -> pd.DataFrame:
+    rows = []
+    for f in sorted((results / "boards").glob("*.json")):
+        d = json.loads(f.read_text())
+        gpu = f.name.split("__")[0]
+        rows.append({"gpu": gpu, "uuid": d.get("gpu", {}).get("uuid"), "file": f.name, "idle_w": d.get("idle_w"),
+                     "busy_w": d.get("busy_w"), "mj_per_matmul": 1e3 * d.get("j_per_matmul", float("nan")),
+                     "mj_per_matmul_idle_sub": 1e3 * d.get("j_per_matmul_idle_sub", float("nan")),
+                     "matmul_ms": d.get("matmul_ms"), "busy_sm_clock_mhz": d.get("busy_mean_sm_clock_mhz"),
+                     "trace_vs_counter": d.get("busy", {}).get("trace_vs_counter")})
+    return pd.DataFrame(rows)
+
+
+def load_sensor(results: Path) -> pd.DataFrame:
+    rows = []
+    for f in sorted((results / "sensor").glob("*/summary.json")):
+        d = json.loads(f.read_text())
+        up = d.get("update_period_s", {})
+        sq = d.get("square_wave", [])
+        worst_sq = max((r.get("trace_vs_counter") or 0 for r in sq), default=float("nan"))
+        rows.append({"gpu": f.parent.name, "name": d.get("gpu", {}).get("name"),
+                     "idle_w": d.get("idle", {}).get("mean_power_w"), "steady_w": d.get("steady", {}).get("mean_power_w"),
+                     "steady_trace_vs_counter": d.get("steady", {}).get("trace_vs_counter"),
+                     "steady_instant_vs_counter": d.get("steady", {}).get("trace_instant_vs_counter"),
+                     "update_power_usage_ms": _ms(up.get("power_usage")), "update_power_instant_ms": _ms(up.get("power_instant")),
+                     "update_energy_counter_ms": _ms(up.get("energy_counter")),
+                     "step_rise_90_ms": _ms(d.get("step", {}).get("rise_90_s")), "step_fall_10_ms": _ms(d.get("step", {}).get("fall_10_s")),
+                     "square_worst_trace_vs_counter": worst_sq})
+    return pd.DataFrame(rows)
+
+
+def _ms(x):
+    try:
+        return 1e3 * float(x)
+    except (TypeError, ValueError):
+        return float("nan")
+
+
+def shapley(df: pd.DataFrame, metric: str, baseline=(ANCHOR_GPU, "bf16", 1)) -> pd.DataFrame:
     """Split log(J_target / J_baseline) among gpu, precision, batch (exact 3-player Shapley)."""
     rows = []
     n = len(FACTORS)
@@ -179,7 +272,9 @@ def main_effects(df: pd.DataFrame, metric: str, batches: list[int] | None = None
 
 # ------------------------------------------------------------------ plots
 
-PREC_COLORS = {"bf16": "#2a78d6", "fp8": "#eb6834", "int4": "#1baf7a", "int4-kv16": "#4a3aa7"}
+# Reference palette slots 1-3 (validated all-pairs, light); markers are the secondary encoding.
+PREC_COLORS = {"bf16": "#2a78d6", "fp8": "#eb6834", "int4": "#1baf7a", "int4-kv16": "#6250d6", "bf16-mem24": "#e87ba4"}
+PREC_MARKERS = {"bf16": "o", "fp8": "s", "int4": "^", "int4-kv16": "v", "bf16-mem24": "D"}
 INK, INK2, GRID = "#0b0b0b", "#52514e", "#e4e3df"
 
 
@@ -216,7 +311,7 @@ def plot_vs_batch(summary: pd.DataFrame, metric: str, ylabel: str, path: Path, l
                 sub = sub.sort_values("batch")
                 c = PREC_COLORS.get(prec, INK2)
                 ax.errorbar(sub.batch, sub[f"{metric}_mean"], yerr=sub.get(f"{metric}_std"), color=c,
-                            lw=2, marker="o", ms=4, capsize=2, label=prec)
+                            lw=2, marker=PREC_MARKERS.get(prec, "o"), ms=5, capsize=2, label=prec)
                 last = sub.iloc[-1]
                 ends.append((last[f"{metric}_mean"], last.batch, prec))
             placed = []  # direct labels only where they do not collide
@@ -236,7 +331,7 @@ def plot_vs_batch(summary: pd.DataFrame, metric: str, ylabel: str, path: Path, l
                 ax.yaxis.set_major_locator(matplotlib.ticker.LogLocator(subs=(1.0, 2.0, 5.0)))
                 ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}"))
                 ax.yaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
-            ax.set_title(f"{m} · {g}", fontsize=9, color=INK)
+            ax.set_title(f"{m} · {GPU_LABEL.get(g, g)}", fontsize=9, color=INK)
             if j == 0:
                 ax.set_ylabel(ylabel, fontsize=8, color=INK2)
             if i == len(models) - 1:
@@ -318,14 +413,47 @@ def _md(df: pd.DataFrame, floatfmt=".4g") -> str:
     return "\n".join(lines) + "\n"
 
 
+def plot_factor_summary(fr: pd.DataFrame, path: Path):
+    """Median and range of the worst/best J/token ratio per factor (log x), one row per model."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    if fr.empty:
+        return
+    order = ["batch", "precision", "gpu"]
+    models = sorted(fr.model.unique())
+    fig, ax = plt.subplots(figsize=(5.2, 0.9 + 0.55 * len(order) * len(models)), facecolor="#fcfcfb")
+    _style(ax)
+    y, ticks = 0, []
+    for f in order:
+        for m in models:
+            v = fr[(fr.factor == f) & (fr.model == m)].ratio_worst_over_best
+            if v.empty:
+                continue
+            ax.plot([v.min(), v.max()], [y, y], color=INK2, lw=2, solid_capstyle="round")
+            ax.plot(v.median(), y, "o", color="#2a78d6", ms=8, mec="#fcfcfb", mew=2)
+            ax.annotate(f"{v.median():.1f}x", (v.max(), y), xytext=(6, 0), textcoords="offset points",
+                        fontsize=8, color=INK, va="center")
+            ticks.append((y, f"{f} · {m}"))
+            y += 1
+        y += 0.5
+    ax.set_xscale("log")
+    ax.set_yticks([t[0] for t in ticks], [t[1] for t in ticks])
+    ax.invert_yaxis()
+    ax.set_xlabel("J/token, worst ÷ best setting (others fixed); dot = median, bar = range", fontsize=8, color=INK2)
+    fig.tight_layout()
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--results", default=str(RESULTS))
     ap.add_argument("--metric", default="j_per_output_token",
                     help="J/token variant for Q1 (j_per_output_token | j_per_output_token_idle_sub)")
     ap.add_argument("--tolerance", type=float, default=0.05)
-    ap.add_argument("--grid-batches", nargs="*", type=int, default=[1, 4, 16, 28, 64],
-                    help="batches used for the main-effects fit (capacity points excluded)")
     a = ap.parse_args(argv)
     res = Path(a.results)
     out = res / "analysis"
@@ -343,18 +471,29 @@ def main(argv=None):
     cap = load_capacity(res)
     cap.to_csv(out / "capacity.csv", index=False)
 
-    dec = summ[summ.phase == "decode"].rename(columns={f"{a.metric}_mean": "J"})
+    # Q1 uses the main grid only: 3 precisions x 5 batches (capacity points and ablations separate)
+    dec_all = summ[summ.phase == "decode"].rename(columns={f"{a.metric}_mean": "J", f"{a.metric}_cv": "J_cv"})
+    dec = dec_all[dec_all.precision.isin(GRID_PRECISIONS) & dec_all.batch.isin(GRID_BATCHES)]
     fr = factor_ratios(dec, "J")
     fr.to_csv(out / "factor_ratios.csv", index=False)
     sh = shapley(dec, "J")
     sh.to_csv(out / "shapley.csv", index=False)
-    me, r2 = main_effects(dec, "J", a.grid_batches)
+    me, r2 = main_effects(dec, "J", GRID_BATCHES)
     me.to_csv(out / "main_effects.csv", index=False)
+    gva = gpu_vs_anchor(dec, "J")
+    gva.to_csv(out / "gpu_vs_anchor.csv", index=False)
+    abl = ablation_kv(summ, a.metric)
+    abl.to_csv(out / "ablation_kv.csv", index=False)
+    boards = load_boards(res)
+    boards.to_csv(out / "boards.csv", index=False)
+    sensor = load_sensor(res)
+    sensor.to_csv(out / "sensor.csv", index=False)
     acc = load_accuracy(res)
     acc.to_csv(out / "accuracy.csv", index=False)
 
-    check_cols = [c for c in ["run_id", "duration_s", "trace_vs_counter", "zeus_vs_counter", "agreement_ok",
-                              "effective_concurrency", "vllm_running_mean", "vllm_waiting_max",
+    check_cols = [c for c in ["run_id", "gpu_uuid", "host", "valid", "duration_s", "trace_vs_counter",
+                              "trace_instant_vs_counter", "zeus_vs_counter", "agreement_ok", "all_requests_ok",
+                              "effective_concurrency", "batch", "vllm_running_mean", "vllm_waiting_max",
                               "vllm_preemptions", "vllm_prefix_cache_hits", "short_run", "max_temp_c"] if c in runs]
     checks = runs[check_cols]
     checks.to_csv(out / "checks.csv", index=False)
@@ -364,36 +503,46 @@ def main(argv=None):
     plot_vs_batch(summ, "output_tok_per_s", "output tokens / s", out / "figures" / "throughput_vs_batch.png")
     plot_tradeoff(summ, out / "figures" / "energy_latency_tradeoff.png")
     plot_agreement(runs, out / "figures" / "trace_vs_counter.png", a.tolerance)
+    plot_factor_summary(fr, out / "figures" / "factor_summary.png")
 
-    # factor summary: median / range of the worst/best ratio per factor
-    fsum = (fr.groupby("factor")["ratio_worst_over_best"]
+    fsum = (fr.groupby(["factor", "model"])["ratio_worst_over_best"]
             .agg(["count", "median", "min", "max"]).reset_index()) if not fr.empty else pd.DataFrame()
-
-    n_bad = int((~runs.agreement_ok.astype(bool)).sum()) if "agreement_ok" in runs else 0
-    tbl = summ[summ.phase == "decode"][["gpu", "model", "precision", "batch", "n_reps",
-                                        f"{a.metric}_mean", f"{a.metric}_std", "output_tok_per_s_mean",
-                                        "mean_power_w_mean", "tpot_mean_s_mean"]]
+    gsum = (gva.groupby(["gpu", "precision"])["ratio_gpu_over_anchor"].agg(["count", "median", "min", "max"])
+            .reset_index()) if not gva.empty else pd.DataFrame()
+    excluded = runs[~runs.valid] if "valid" in runs else runs.iloc[0:0]
+    dec_runs = runs[(runs.phase == "decode") & runs.valid] if "valid" in runs else runs
+    low_conc = dec_runs[dec_runs.effective_concurrency < 0.9 * dec_runs.batch] if not dec_runs.empty else dec_runs
+    tbl = dec_all[["gpu", "model", "precision", "batch", "n_reps", "J", f"{a.metric}_std", "J_cv",
+                   "output_tok_per_s_mean", "mean_power_w_mean", "tpot_mean_s_mean"]]
     report = [
         "# Joules per token — analysis report\n",
-        f"Runs: {len(runs)} | metric: `{a.metric}` | trace/counter disagreement > {a.tolerance:.0%}: "
-        f"{n_bad} runs | vLLM: {sorted(runs.vllm_version.dropna().unique().tolist())}\n",
-        "## Q1 — factor ratios (worst / best, other factors fixed)\n", _md(fsum),
-        "Full table: `factor_ratios.csv`.\n",
-        "## Q1 — Shapley split, baseline L4 · BF16 · batch 1 → target\n",
+        f"Runs: {len(runs)} ({int(runs.valid.sum()) if 'valid' in runs else len(runs)} valid) | metric: `{a.metric}` | "
+        f"GPUs: {sorted(runs.gpu.unique().tolist())} | vLLM: {sorted(runs.vllm_version.dropna().unique().tolist())} | "
+        f"harness commits: {sorted(runs.git_commit.dropna().str[:7].unique().tolist()) if 'git_commit' in runs else []}\n",
+        f"Validity: trace vs counter within {a.tolerance:.0%}, all requests exact, window >= min duration. "
+        f"Excluded runs: {len(excluded)}. Decode runs with effective concurrency < 0.9 x batch: {len(low_conc)}.\n",
+        _md(excluded[[c for c in ["run_id", "trace_vs_counter", "all_requests_ok", "short_run"] if c in excluded]]) if len(excluded) else "",
+        "## Q1 — factor ratios (worst / best J/token, other factors fixed)\n", _md(fsum),
+        "Full table with per-cell propagated uncertainty: `factor_ratios.csv`.\n",
+        f"## Q1 — GPU vs {GPU_LABEL[ANCHOR_GPU]} (same model, precision, batch)\n", _md(gsum),
+        f"## Q1 — Shapley split, baseline {GPU_LABEL[ANCHOR_GPU]} · BF16 · batch 1 → target\n",
         "`*_factor` = multiplicative J/token reduction attributed to that factor; their product equals "
         "`total_ratio`. Only targets whose 8 corner configurations were all measured appear.\n",
-        _md(sh.head(12)[[c for c in sh.columns if c != "baseline"]] if not sh.empty else sh),
+        _md(sh.head(16)[[c for c in sh.columns if c != "baseline"]] if not sh.empty else sh),
         f"## Q1 — main-effects log-linear fit (R² = {r2:.3f})\n", _md(me),
+        "## E5 — INT4 with 8-bit vs 16-bit KV cache\n", _md(abl),
         "## Batch limits from KV-cache capacity\n", _md(cap),
         "## Decode-phase table\n", _md(tbl),
         "## Prefill / decode split\n", _md(split),
+        "## Sensor characterisation (E0)\n", _md(sensor),
+        "## Board fingerprints (per job)\n", _md(boards.drop(columns=["file"]) if not boards.empty else boards),
         "## Accuracy\n", _md(acc.pivot_table(index=["model", "precision", "gpu"], columns=["task", "metric"],
                                               values="value").reset_index() if not acc.empty else acc),
         "## Figures\n",
         *[f"![{p.stem}](figures/{p.name})\n" for p in sorted((out / "figures").glob("*.png"))],
     ]
     (out / "report.md").write_text("\n".join(report))
-    print(f"wrote {out}/report.md ({len(runs)} runs)")
+    print(f"wrote {out}/report.md ({len(runs)} runs, {len(excluded)} excluded)")
 
 
 if __name__ == "__main__":

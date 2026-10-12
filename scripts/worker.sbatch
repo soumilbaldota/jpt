@@ -14,7 +14,7 @@
 #SBATCH --constraint=A6000|l40s|l40|h100|R6000
 #SBATCH --exclude=ins082
 #SBATCH --cpus-per-task=8
-#SBATCH --mem=64G
+#SBATCH --mem=40G
 #SBATCH --time=08:00:00
 #SBATCH --requeue
 #SBATCH --open-mode=append
