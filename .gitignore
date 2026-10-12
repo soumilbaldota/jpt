@@ -17,3 +17,4 @@ checkpoints/*.tmp
 harness/target/
 results/claims/
 results/accuracy/lm_eval_raw/
+literature/papers/*.pdf
