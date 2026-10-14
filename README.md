@@ -7,27 +7,24 @@ Separating hardware, precision and batching in LLM inference energy
 
 ## Current state
 
-_Updated 2026-10-13 23:20 ET (CP4; details in CLAUDE.md)._
+_Updated 2026-10-14 04:40 ET (CP7; details in CLAUDE.md)._
 
 | stage | status |
 |---|---|
-| Tooling, models (SHA-256 verified), Python envs, prompts | done |
-| E1 quantization: FP8-dynamic + W4A16-GPTQ for both models | done |
-| E0 sensor check | A6000, L40, L40S done; counter-polling test on A6000, L40S, RTX PRO 6000 |
-| E2 first experiment + gate (A6000) | **passed** (12/12 runs, trace/counter <= 0.08%) |
-| E3 grid | A6000: 3/6 groups complete, 2 partial; L40S, L40 running; RTX PRO 6000, H100 queued |
-| E5 ablation (INT4 + 16-bit KV) | queued after each GPU's grid |
-| E4 accuracy | FP8 on A6000 done (both models); BF16, INT4, FP8-on-Ada queued |
-| Q2 literature table | 21 rows entered (unverified); comparison generated with the analysis |
-| Analysis, paper | pipeline runs on partial data; paper intro/method/Q2/limitations/sensor drafted |
+| E0 sensor check / counter-polling test | A6000, L40, L40S / A6000, L40S, RTX PRO 6000 |
+| E1 quantization | done |
+| E2 first experiment + gate | passed |
+| **E3 main grid** | **complete on RTX A6000, L40S, L40** (RTX PRO 6000 / H100 queued, best-effort) |
+| E5 INT4 + 16-bit KV ablation | L40S done; A6000, L40 running |
+| E6 L4-sized memory budget | Granite done, Llama running |
+| E4 accuracy | 26/32 result files |
+| Q2, analysis, paper | drafted end-to-end; `bash paper/build.sh` regenerates everything |
 
-Findings so far:
-- **The NVML energy counter on the RTX A6000 under-reports when polled** (-11% at 100 ms, -90%
-  at 1 ms polling; exact when read only at window edges). L40S and RTX PRO 6000 are unaffected.
-  The harness reads the counter at window edges only.
-- The A6000 runs at its 300 W cap in every decode cell, so its J/token = 300 W / throughput.
-- A6000, Granite: batching 1→64 cuts J/token 26x (BF16); INT4 cuts it 2.9x at batch 1 but only
-  1.7x at batch 64. Prefill energy per prompt is about the same at every precision (compute-bound).
+Headline (694 valid runs, 0 excluded): batching 1→64 cuts J/token by a median of 18.7×,
+precision by 2.31× (worst/best), GPU generation by 1.19×. Shapley split of the largest
+reduction (55×): batch 76%, precision 20%, hardware 4%. NVML's energy counter on the
+RTX A6000 under-reports when polled (−11% at 100 ms, −90% at 1 ms); the harness reads it at
+window edges only.
 
 `harness/target/release/jpt status` prints done/expected runs per (GPU, model, precision).
 
