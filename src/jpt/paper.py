@@ -406,7 +406,7 @@ def main(argv=None):
             M[k + "OursMax"] = fmt(g.our_j_per_token.max(), 3)
             M[k + "RatioMin"] = fmt(g.ratio_ours_over_published.min(), 3)
             M[k + "RatioMax"] = fmt(g.ratio_ours_over_published.max(), 3)
-        rated = dq[dq.boundary.astype(str).str.contains("rated")]
+        rated = dq[dq.boundary.astype(str).str.contains("rated") & (dq.ref.astype(str) == "[9]")]  # HPEC GPU rows
         if len(rated):  # best-GPU ratio (ours / published) over the rated-TDP rows
             best = rated.groupby("id").ratio_ours_over_published.min()
             M["QTwoRatedRatioMin"] = fmt(best.min(), 3)
