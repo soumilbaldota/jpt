@@ -227,3 +227,17 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
   Still to write once the data is complete: sections/results_gpu.tex, results_extra.tex (accuracy, E5, E6),
   q2_results.tex, discussion_results.tex, abstract.tex. Also check that every claim in results_q1.tex
   still holds on the full data.
+
+### 2026-10-14 01:50 — CP6: two more environment fixes (ins058 ECC, FlashInfer JIT)
+* **ins058 L40S GPU-4ffa2c08 has uncorrectable ECC errors** (fingerprint matmul failed). Job cancelled
+  before it measured anything; all jobs now `--exclude=ins082,ins058`; the worker aborts (exit 2)
+  if the fingerprint fails.
+* **INT4 (FP8 KV) failed on every Ada node.** FP8 KV makes vLLM pick the FlashInfer attention backend,
+  which JIT-compiles kernels (ninja + nvcc). The A6000 node ins093 has a system CUDA toolkit, so it
+  JIT-compiled there (71 s "Warming up FlashInfer attention"); Ada nodes have no nvcc. Fixed with
+  FlashInfer's official AOT cache `flashinfer-jit-cache==0.6.18.post1+cu129` (contains the exact
+  modules). `.venv/bin` is now on PATH (ninja).
+  **To check in the analysis:** A6000 granite int4 r0/r1 (node-JIT kernels, commit 4033d5c) vs the later
+  runs (AOT kernels). They must agree within run-to-run noise; state it in the paper.
+* Progress at 01:23: complete: A6000 granite bf16/fp8, llama bf16; L40 granite/llama bf16;
+  L40S granite bf16/fp8, llama bf16. Running: L40 fp8 (both), L40S llama fp8, L40S int4-kv16 (both).
