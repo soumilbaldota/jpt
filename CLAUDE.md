@@ -40,8 +40,9 @@ analysis) on Insomnia, then write the paper. Budget: 12 h wall clock, so finish 
 * GPU types: `A6000` (Ampere sm86, 48 GB GDDR6, 300 W), `l40s` (Ada sm89, 48 GB, 350 W),
   `l40` (Ada sm89, 48 GB, 300 W), `h100` (Hopper, 80 GB HBM3), `R6000` = **RTX PRO 6000
   Blackwell Server Edition** (sm120, 96 GB GDDR7, 600 W). **No L4 on Insomnia.**
-* **ins082 has a broken A6000** (NVML: "Unable to determine the device handle"). All jobs use
-  `--exclude=ins082`. The worker also checks NVML at startup and exits non-zero if it fails.
+* **ins082 has a broken A6000** (NVML: "Unable to determine the device handle") and **ins058 has an L40S
+  with uncorrectable ECC errors** (GPU-4ffa2c08-d262-424c-8812-2ba0bb72826d, 2026-10-14). All jobs use
+  `--exclude=ins082,ins058`. The worker also checks NVML at startup and exits non-zero if it fails.
 * Driver 575.57.08 (CUDA ≤ 12.9) on RTX PRO 6000 nodes, 550.54.14 (CUDA ≤ 12.4) on L40S/L40/H100. PyPI's default torch/vLLM are CUDA 13 and will not run.
   We use `vllm-0.30.0+cu129` (GitHub release wheel) and `torch==2.13.0+cu129`.
 * /insomnia001 was 99% full on 2026-10-11; on 2026-10-12 it has 475 TB free.

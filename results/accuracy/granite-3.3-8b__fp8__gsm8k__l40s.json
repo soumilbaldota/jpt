@@ -1,0 +1,43 @@
+{
+ "model": "granite-3.3-8b",
+ "precision": "fp8",
+ "task": "gsm8k",
+ "gpu": "l40s",
+ "num_fewshot": 5,
+ "results": {
+  "gsm8k": {
+   "name": "gsm8k",
+   "alias": "gsm8k",
+   "sample_len": 1319,
+   "exact_match,strict-match": 0.6876421531463229,
+   "exact_match_stderr,strict-match": 0.012765850404191419,
+   "exact_match,flexible-extract": 0.731614859742229,
+   "exact_match_stderr,flexible-extract": 0.012205702688013671
+  }
+ },
+ "config": {
+  "model": "vllm",
+  "model_args": {
+   "pretrained": "/insomnia001/depts/edu/users/ssb2234/jpt/checkpoints/granite-3.3-8b-fp8-dynamic",
+   "dtype": "bfloat16",
+   "gpu_memory_utilization": 0.85,
+   "max_model_len": 4096,
+   "seed": 0,
+   "enable_prefix_caching": true
+  },
+  "batch_size": "auto",
+  "batch_sizes": [],
+  "device": "cuda:0",
+  "use_cache": null,
+  "limit": null,
+  "bootstrap_iters": 100000,
+  "gen_kwargs": {},
+  "random_seed": 0,
+  "numpy_seed": 0,
+  "torch_seed": 0,
+  "fewshot_seed": 0
+ },
+ "versions": {
+  "gsm8k": 3.0
+ }
+}
