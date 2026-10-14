@@ -1,0 +1,2 @@
+gpu,model,precision,phase,batch,n_jit,n_aot,mean_jit,mean_aot,aot_over_jit,cell_cv
+a6000,granite-3.3-8b,int4,decode,4,2,1,0.7529753621419293,0.7541702880856368,1.001586938967443,0.0009273718153841485
