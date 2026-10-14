@@ -1,0 +1,34 @@
+\begin{table*}[t]\centering\small
+\caption{GPU energy per output token (J), mean of valid repetitions; 1,024-token prompts and outputs; includes prefill and idle power. Batches not in \{1,4,16,28,64\} are capacity points.}\label{tab:jpt}
+\begin{tabular}{llrr}
+\toprule
+Model & Prec. & Batch & RTX A6000 \\
+\midrule
+Granite & BF16 & 1 & 7.64 \\
+Granite & BF16 & 4 & 2.03 \\
+Granite & BF16 & 16 & 0.639 \\
+Granite & BF16 & 28 & 0.441 \\
+Granite & BF16 & 64 & 0.293 \\
+Granite & FP8 & 1 & 4.29 \\
+Granite & FP8 & 4 & 1.21 \\
+Granite & FP8 & 16 & 0.43 \\
+Granite & FP8 & 28 & 0.32 \\
+Granite & FP8 & 64 & 0.238 \\
+Granite & INT4 & 1 & 2.65 \\
+Granite & INT4 & 4 & 0.753 \\
+Granite & INT4 & 16 & 0.274 \\
+Granite & INT4 & 28 & 0.214 \\
+Granite & INT4 & 64 & 0.172 \\
+Llama & BF16 & 1 & 6.95 \\
+Llama & BF16 & 4 & 1.88 \\
+Llama & BF16 & 16 & 0.582 \\
+Llama & BF16 & 28 & 0.387 \\
+Llama & BF16 & 64 & 0.251 \\
+Llama & FP8 & 1 & 3.98 \\
+Llama & FP8 & 4 & 1.11 \\
+Llama & FP8 & 16 & 0.38 \\
+Llama & FP8 & 28 & 0.279 \\
+Llama & FP8 & 64 & 0.202 \\
+\bottomrule
+\end{tabular}
+\end{table*}

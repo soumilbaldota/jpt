@@ -1,0 +1,11 @@
+\begin{table}[t]\centering\small
+\caption{Accuracy (\%) with lm-evaluation-harness (gsm8k 5-shot strict match, ARC-Challenge 25-shot acc\_norm, HellaSwag 10-shot acc\_norm, MMLU 5-shot acc).}\label{tab:acc}
+\begin{tabular}{lllrrrr}
+\toprule
+Model & Prec. & GPU & gsm8k & arc\_challenge & hellaswag & mmlu \\
+\midrule
+Granite & FP8 & RTX A6000 & 68.8$\pm$1.3 & 66.3$\pm$1.4 & 84.3$\pm$0.4 & 64.5$\pm$0.4 \\
+Llama & FP8 & RTX A6000 & 47.5$\pm$1.4 & 59.6$\pm$1.4 & 81.8$\pm$0.4 & 65.3$\pm$0.4 \\
+\bottomrule
+\end{tabular}
+\end{table}

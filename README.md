@@ -7,17 +7,27 @@ Separating hardware, precision and batching in LLM inference energy
 
 ## Current state
 
-_Updated 2026-10-12 16:55 ET (CP1)._
+_Updated 2026-10-13 23:20 ET (CP4; details in CLAUDE.md)._
 
 | stage | status |
 |---|---|
 | Tooling, models (SHA-256 verified), Python envs, prompts | done |
-| Rust harness + tests (15 Rust, 10 Python incl. Rust→analysis contract) | done |
-| E1 quantization (FP8-dynamic, W4A16-GPTQ) × 2 models | queued (jobs 13360699–702) |
-| E0 sensor check + E2 first experiment (A6000, FP8-capable card) | queued (13360703–4) |
-| E3 grid, E5 ablation | after E2 is inspected |
-| E4 accuracy | after E1 |
-| Q2 literature table, analysis, paper | not started |
+| E1 quantization: FP8-dynamic + W4A16-GPTQ for both models | done |
+| E0 sensor check | A6000, L40, L40S done; counter-polling test on A6000, L40S, RTX PRO 6000 |
+| E2 first experiment + gate (A6000) | **passed** (12/12 runs, trace/counter <= 0.08%) |
+| E3 grid | A6000: 3/6 groups complete, 2 partial; L40S, L40 running; RTX PRO 6000, H100 queued |
+| E5 ablation (INT4 + 16-bit KV) | queued after each GPU's grid |
+| E4 accuracy | FP8 on A6000 done (both models); BF16, INT4, FP8-on-Ada queued |
+| Q2 literature table | 21 rows entered (unverified); comparison generated with the analysis |
+| Analysis, paper | pipeline runs on partial data; paper intro/method/Q2/limitations/sensor drafted |
+
+Findings so far:
+- **The NVML energy counter on the RTX A6000 under-reports when polled** (-11% at 100 ms, -90%
+  at 1 ms polling; exact when read only at window edges). L40S and RTX PRO 6000 are unaffected.
+  The harness reads the counter at window edges only.
+- The A6000 runs at its 300 W cap in every decode cell, so its J/token = 300 W / throughput.
+- A6000, Granite: batching 1→64 cuts J/token 26x (BF16); INT4 cuts it 2.9x at batch 1 but only
+  1.7x at batch 64. Prefill energy per prompt is about the same at every precision (compute-bound).
 
 `harness/target/release/jpt status` prints done/expected runs per (GPU, model, precision).
 
