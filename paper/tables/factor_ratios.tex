@@ -1,0 +1,13 @@
+\begin{table}[t]\centering\small
+\caption{Q1: J/token of the worst setting divided by the best setting of one factor, with the other two held fixed. Median and range over all cells where the factor was varied.}\label{tab:factors}
+\begin{tabular}{llrrll}
+\toprule
+Factor & Model & Cells & Median & Range & Usual best \\
+\midrule
+batch & Granite-3.3-8B & 3 & 18 & 15.4--26 & 64 \\
+batch & Llama-3-8B & 2 & 23.7 & 19.7--27.7 & 64 \\
+precision & Granite-3.3-8B & 5 & 2.33 & 1.7--2.89 & INT4 \\
+precision & Llama-3-8B & 5 & 1.53 & 1.24--1.74 & FP8 \\
+\bottomrule
+\end{tabular}
+\end{table}

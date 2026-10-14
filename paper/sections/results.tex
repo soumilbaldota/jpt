@@ -1,0 +1,37 @@
+\section{Results}
+\label{sec:results}
+
+\subsection{Sensor validation}
+\label{sec:sensor}
+Table~\ref{tab:sensor} summarizes the NVML sensor on each GPU type. The power reading
+(\texttt{nvmlDeviceGetPowerUsage}, and the instantaneous field, which updates at the same rate)
+refreshes every 500\,ms on the RTX A6000 and every 100\,ms on the Ada cards. The energy counter
+advances every 100\,ms on all of them. Every card needs about 1\,s to reach 90\% of a load
+step, consistent with an averaging window of roughly that length. Square-wave loads produce the
+largest counter--trace gaps, up to about 10\% at particular periods. Our measurement windows are
+at least 120\,s of steady serving, and there the gap is far smaller: in all \NValid{} valid runs
+the median disagreement is \AgreeMedianPct\% and the maximum \AgreeMaxPct\%.
+
+\paragraph{Reading the energy counter perturbs it on the RTX A6000.}
+In a pilot run on the A6000, the counter and the power trace disagreed by 15\% at steady load.
+We isolated the cause with a test that holds a matmul load at the 300\,W power cap and varies
+only how often the counter is read (Table~\ref{tab:counterpoll}). Read only at the window edges,
+the counter matches board power within 0.3\%. Polled every second it under-reports by 1\%,
+every 100\,ms by 11\%, every 10\,ms by 65\%, and every 1\,ms by 90\%, while the matmul rate
+(the work actually done) stays the same. The L40S (driver 550) and the RTX PRO 6000 (driver 575,
+the same driver as the A6000) are unaffected at every polling rate, so the artifact is specific
+to this GPU. This matters beyond our study: a tool that polls the counter frequently on such
+a card, or a second monitor running next to Zeus, would silently under-report energy. Our
+harness therefore reads the counter only at window edges and samples only the power fields in
+between. Zeus and the raw counter then agree within
+\IfFileExists{generated.tex}{\ZeusMaxPct}{--}\%.
+
+\IfFileExists{tables/counterpoll.tex}{\input{tables/counterpoll}}{}
+\IfFileExists{tables/sensor.tex}{\input{tables/sensor}}{}
+
+\paragraph{Boards.} Different groups may run on different physical boards of the same type.
+Per-job fingerprints (energy of a fixed $4096^3$ BF16 matmul at steady load) vary by
+\IfFileExists{generated.tex}{\BoardCvMaxPct}{--}\% (CV, worst GPU type) across boards, an order
+of magnitude below the smallest factor effect we report.
+
+\input{sections/results_q1}
