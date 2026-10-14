@@ -18,9 +18,10 @@ by \BatchOneToSixtyFourMedian$\times$), as much as or more than the architectura
 the papers emphasize.
 
 \paragraph{Practical notes on GPU energy measurement.}
-Three issues would have silently corrupted our results without explicit checks. First, NVML's
-energy counter on the RTX A6000 under-reports when it is read often; it must be read only at
-the window edges, with any trace taken from the power fields. Second, closed-loop load needs whole,
-equal-count waves; estimating the window length from the first completion over-runs B-fold
-in compute-bound prefill. Third, an independent trace-vs-counter check on every run, plus a
-per-job board fingerprint, caught a GPU with uncorrectable ECC errors before it measured anything.
+Three issues came up that generic tooling would not have flagged. First, NVML's energy counter on
+the RTX A6000 under-reports when it is read often. Had we kept reading it in our 100\,ms trace,
+every A6000 number would have been about 11\% too low. It must be read only at the window edges,
+with any trace taken from the power fields. Second, closed-loop load must be sized from a full
+wave, not from the first completion. Otherwise compute-bound prefill runs over-run B-fold (the
+results stay valid but cost B times the GPU time). Third, a per-job board fingerprint (a fixed
+matmul before serving) caught a GPU with uncorrectable ECC errors before it measured anything.
