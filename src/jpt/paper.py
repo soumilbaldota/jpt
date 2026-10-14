@@ -163,6 +163,10 @@ def main(argv=None):
         if "zeus_vs_counter" in v and v.zeus_vs_counter.notna().any():
             M["ZeusMaxPct"] = fmt(100 * v.zeus_vs_counter.max(), 2)
         M["GpuHours"] = fmt(runs.duration_s.sum() / 3600, 3)
+        commits = sorted(runs.git_commit.dropna().str[:7].unique())
+        M["NHarnessCommits"] = str(len(commits))
+        M["HarnessCommits"] = ", ".join(rf"\texttt{{{c}}}" for c in commits)
+        M["NDirtyRuns"] = str(int(runs.git_dirty.fillna(False).astype(bool).sum())) if "git_dirty" in runs else "0"
     if not fr.empty:
         for (f, m), g in fr.groupby(["factor", "model"]):
             k = macro_name(f, m.split("-")[0])

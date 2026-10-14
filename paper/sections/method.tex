@@ -94,3 +94,14 @@ multiplicative the levers are.
 list the published value with its boundary (chip, card, server, facility), precision, batch
 and power source (measured, rated or provisioned) next to ours and the ratio, without
 correcting for any difference.
+
+\paragraph{Reproducibility.}
+Every run records the GPU UUID, host, driver, package versions, the vLLM command, the kernel
+lines from vLLM's log and the harness's git commit. Python environments are locked
+(\texttt{envs/*.lock.txt}), the Rust harness by \texttt{Cargo.lock}, the model weights by revision
+and SHA-256, and the prompts by seed and SHA-256. The runs come from \NHarnessCommits{} harness
+commits (\HarnessCommits). Between them only the prefill window sizing, the sampler environment
+variable and worker safety checks changed, none of which alters what a run measures.
+\NDirtyRuns{} runs were started while unrelated files were uncommitted: analysis code, or Rust
+edits not yet compiled into the running binary. We checked against the commit history that the
+measurement code of every run equals its recorded commit.

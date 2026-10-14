@@ -68,6 +68,7 @@ def load_runs(results: Path) -> pd.DataFrame:
         row["gpu_uuid"] = prov.get("gpu_info", {}).get("uuid")
         row["host"] = prov.get("host", {}).get("hostname")
         row["git_commit"] = prov.get("harness", {}).get("git_commit")
+        row["git_dirty"] = prov.get("harness", {}).get("git_dirty")
         row["started_at"] = d.get("started_at")
         rows.append(row)
     df = pd.DataFrame(rows)
