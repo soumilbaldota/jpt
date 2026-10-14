@@ -20,6 +20,7 @@ from .config import RESULTS, ROOT
 PAPER = ROOT / "paper"
 PREC_LABEL = {"bf16": "BF16", "fp8": "FP8", "int4": "INT4", "int4-kv16": "INT4/KV16", "bf16-mem24": "BF16 (24 GB)"}
 MODEL_LABEL = {"granite-3.3-8b": "Granite-3.3-8B", "llama-3-8b": "Llama-3-8B"}
+PL = {"a6000": 300, "l40s": 350, "l40": 300, "h100": 350, "rtxpro6000": 600}  # enforced power limits (W), from NVML
 
 
 def _read(a: Path, name: str) -> pd.DataFrame:
@@ -31,7 +32,8 @@ def macro_name(*parts) -> str:
     """LaTeX macro names may only contain letters: digits are spelled out."""
     words = {"0": "Zero", "1": "One", "2": "Two", "3": "Three", "4": "Four", "5": "Five", "6": "Six",
              "7": "Seven", "8": "Eight", "9": "Nine"}
-    s = "".join(str(p).title() for p in parts)
+    toks = [t for p in parts for t in re.split(r"[^A-Za-z0-9]+", str(p)) if t]
+    s = "".join(t[0].upper() + t[1:] for t in toks)
     s = "".join(words.get(c, c) for c in s)
     return re.sub(r"[^A-Za-z]", "", s)
 
@@ -101,6 +103,51 @@ def main(argv=None):
         M["JMaxCell"] = esc(f"{GPU_LABEL.get(hi.gpu, hi.gpu)}, {MODEL_LABEL.get(hi.model, hi.model)}, {PREC_LABEL.get(hi.precision, hi.precision)}, batch {hi.batch}")
         M["JSpan"] = fmt(hi.j_per_output_token_mean / lo.j_per_output_token_mean, 3)
         M["CvMedianPct"] = fmt(100 * dec.j_per_output_token_cv.median(), 2)
+    # ---------------------------------------------------------------- claim-specific macros
+    if not dec.empty and not runs.empty:
+        lim = runs.groupby("gpu").apply(lambda g: g.get("power_limit_w", pd.Series(dtype=float)).max()
+                                        if "power_limit_w" in g else float("nan"))
+        d0 = dec[dec.precision.isin(GRID_PRECISIONS)]
+        for g, sub in d0.groupby("gpu"):
+            limit = PL.get(g)
+            if limit:
+                M[macro_name("CapShare", g)] = fmt(100 * (sub.mean_power_w_mean >= 0.97 * limit).mean(), 3)
+                M[macro_name("PowerMin", g)] = fmt(sub.mean_power_w_mean.min(), 3)
+                M[macro_name("PowerMax", g)] = fmt(sub.mean_power_w_mean.max(), 3)
+        piv = d0.pivot_table(index=["gpu", "model", "batch"], columns="precision", values="j_per_output_token_mean")
+        for p_ in ["fp8", "int4"]:
+            if p_ in piv and "bf16" in piv:
+                r = (piv["bf16"] / piv[p_]).dropna().reset_index()
+                for b in [1, 64]:
+                    v = r[r.batch == b][0]
+                    if len(v):
+                        M[macro_name(p_, "Gain", "B", b, "Median")] = fmt(v.median(), 3)
+                        M[macro_name(p_, "Gain", "B", b, "Min")] = fmt(v.min(), 3)
+                        M[macro_name(p_, "Gain", "B", b, "Max")] = fmt(v.max(), 3)
+        bt = d0.pivot_table(index=["gpu", "model", "precision"], columns="batch", values="j_per_output_token_mean")
+        if 1 in bt and 64 in bt:
+            r = (bt[1] / bt[64]).dropna()
+            M["BatchOneToSixtyFourMedian"] = fmt(r.median(), 3)
+            M["BatchOneToSixtyFourMin"] = fmt(r.min(), 3)
+            M["BatchOneToSixtyFourMax"] = fmt(r.max(), 3)
+    if not split.empty:
+        M["PrefillShareMaxPct"] = fmt(100 * split.prefill_share.max(), 3)
+        M["PrefillShareBOneMaxPct"] = fmt(100 * split[split.batch == 1].prefill_share.max(), 2)
+        pre = split.pivot_table(index=["gpu", "model", "batch"], columns="precision", values="prefill_j_per_request")
+        if "int4" in pre and "bf16" in pre:
+            r = (pre["bf16"] / pre["int4"]).dropna()
+            M["PrefillIntFourGainMedian"] = fmt(r.median(), 3)
+    me = _read(an, "main_effects.csv")
+    rep = (an / "report.md").read_text() if (an / "report.md").exists() else ""
+    mm = re.search(r"main-effects log-linear fit \(R² = ([0-9.]+)\)", rep)
+    if mm:
+        M["MainEffectsRTwo"] = mm.group(1)
+    if not fr.empty:
+        for f_, g_ in fr.groupby("factor"):
+            M[macro_name(f_, "AllMedian")] = fmt(g_.ratio_worst_over_best.median(), 3)
+            M[macro_name(f_, "AllMin")] = fmt(g_.ratio_worst_over_best.min(), 3)
+            M[macro_name(f_, "AllMax")] = fmt(g_.ratio_worst_over_best.max(), 3)
+
     if not boards.empty:
         cv = boards.groupby("gpu").mj_per_matmul.agg(lambda x: x.std() / x.mean() if len(x) > 1 else float("nan"))
         M["BoardCvMaxPct"] = fmt(100 * cv.max(), 2)
