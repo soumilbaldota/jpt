@@ -9,7 +9,7 @@
 #SBATCH --gres=gpu:1
 #SBATCH --constraint=A6000|l40s|l40|h100|R6000
 #SBATCH --exclude=ins082
-#SBATCH --cpus-per-task=8
+#SBATCH --cpus-per-task=4
 #SBATCH --mem=40G
 #SBATCH --time=03:00:00
 #SBATCH --requeue
