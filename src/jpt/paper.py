@@ -262,6 +262,9 @@ def main(argv=None):
                 M[k + "JCap"] = fmt(capcell.j_per_output_token_mean.iloc[0], 3)
                 M[k + "JSixFour"] = fmt(full.j_per_output_token_mean.iloc[0], 3)
                 M[k + "Penalty"] = fmt(capcell.j_per_output_token_mean.iloc[0] / full.j_per_output_token_mean.iloc[0], 3)
+    if not cap.empty:  # vLLM-reported KV capacity (max concurrent 2,048-token requests)
+        for _, c in cap[cap.max_batch_fits.notna()].iterrows():
+            M[macro_name("Cap", c.gpu, str(c.model).split("-")[0], c.precision)] = str(int(c.max_batch_fits))
     # analytic capacity model (jpt.plan): L4 predictions and validation against vLLM's measured capacity
     from .config import load_config
     from .plan import max_batch as plan_max_batch
