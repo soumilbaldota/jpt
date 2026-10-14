@@ -76,6 +76,14 @@ precisions:
     weight_bits: 4
     kv_bits: 8
     vllm_args: ["--dtype", "bfloat16", "--kv-cache-dtype", "fp8"]
+  # Optional ablation E6: BF16 with an L4-sized memory budget (24 GB x 0.9 = 21.6 GB) on a larger
+  # card, to show the batch limit the proposal attributed to the L4's memory.
+  bf16-mem24:
+    checkpoint: base
+    weight_bits: 16
+    kv_bits: 16
+    gpu_memory_gb: 21.6
+    vllm_args: ["--dtype", "bfloat16"]
   # Optional ablation (not in the default grid): INT4 weights with a 16-bit KV
   # cache, to separate the weight effect from the KV-cache effect.
   int4-kv16:
