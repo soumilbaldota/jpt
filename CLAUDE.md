@@ -189,3 +189,26 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
   per-run 5% rule + per-GPU sensor check apply).
 * Next: inspect gate output + counter tests; then monitor workers (`jpt status`); analysis;
   paper (sections/results.tex, q2.tex, discussion.tex, abstract.tex still to write).
+
+### 2026-10-13 23:10 — CP4: A6000 grid half done; three harness/env fixes; workers resubmitted
+* Session resumed ~29 h after CP3. The gate PASSED (A6000 first experiment, 12/12 runs, trace/counter
+  <= 0.08%). Workers then ran: A6000 granite bf16/fp8 + llama bf16 complete; granite int4 and llama
+  fp8 partial (workers hit the 8 h limit). **Every L40/L40S group failed** (see the 2nd fix below).
+* **Counter-polling result (src/jpt/counter_test.py, results/sensor/*/counter_poll__*.json):** on the
+  RTX A6000 the NVML energy counter under-reports in proportion to how often it is read (edges-only
+  299.0 W = board power; 1 s 295.6; 100 ms 266; 10 ms 105; 1 ms 31 W; matmul rate unchanged).
+  L40S (driver 550) and RTX PRO 6000 (driver 575) are unaffected at every rate, so this is
+  GPU-specific, not a driver issue. The harness reads the counter at window edges only, and
+  Zeus == counter (diff <= 0.06%), so **Zeus stays the headline.** Paper: put this in the sensor section.
+* Fix 1: **prefill windows overshot B-fold.** In compute-bound prefill vLLM serves a wave's prompts
+  one after another, and the waves were estimated from the first completion (2,780 s at b28).
+  The waves are now estimated from the first full wave (client.rs, new test). Old prefill runs stay valid.
+* Fix 2: **VLLM_USE_FLASHINFER_SAMPLER=0** (server.rs + env.sh). FlashInfer's top-k/top-p sampler
+  JIT-compiled at warmup on Ada (needs ninja/nvcc). Greedy decoding never uses it.
+* Fix 3: CPU request 8 -> 4 (free GPUs often have few free CPUs).
+* A6000 observations: decode always at the 300 W cap (even batch 1), reps agree <1%.
+* Quantization E1 done (4 checkpoints). Accuracy done: fp8 on A6000 (both models).
+* Submitted (commit a512b91): workers A6000 13390835-39, L40S 13390840-45, RTX PRO 6000 13390846-49,
+  L40 13390850-51, H100 13390852-53; accuracy bf16 13390854/57, fp8 FP8-capable 13390855/58,
+  int4 13390856/59. H100 counter test 13361064 still queued.
+* Next: monitor; analysis on partial data; paper results; final rerun of analysis + paper build.
