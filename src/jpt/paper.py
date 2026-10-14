@@ -213,6 +213,10 @@ def main(argv=None):
             M["BatchOneToSixtyFourMedian"] = fmt(r.median(), 3)
             M["BatchOneToSixtyFourMin"] = fmt(r.min(), 3)
             M["BatchOneToSixtyFourMax"] = fmt(r.max(), 3)
+    kbc = _read(an, "kernel_build_check.csv")
+    if not kbc.empty:
+        M["KernelBuildMaxDevPct"] = fmt(100 * (kbc.aot_over_jit - 1).abs().max(), 2)
+        M["KernelBuildNCells"] = str(len(kbc))
     if not gva.empty:
         for (g, p_), v in gva.groupby(["gpu", "precision"]).ratio_gpu_over_anchor:
             M[macro_name("Gpu", g, p_, "Median")] = fmt(v.median(), 3)

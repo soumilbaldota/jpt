@@ -41,6 +41,7 @@ FACTORS = ["gpu", "precision", "batch"]
 GRID_PRECISIONS = ["bf16", "fp8", "int4"]
 GRID_BATCHES = [1, 4, 16, 28, 64]
 ANCHOR_GPU = "a6000"
+FLASHINFER_AOT_INSTALLED = pd.Timestamp("2026-10-14T01:33:41-04:00")  # flashinfer-jit-cache install time
 GPU_LABEL = {"a6000": "RTX A6000", "l40s": "L40S", "l40": "L40", "h100": "H100 PCIe", "rtxpro6000": "RTX PRO 6000", "l4": "L4"}
 METRICS = ["j_per_output_token", "j_per_output_token_idle_sub", "j_per_request", "j_per_input_token",
            "output_tok_per_s", "mean_power_w", "idle_power_w", "ttft_mean_s", "tpot_mean_s",
@@ -67,13 +68,35 @@ def load_runs(results: Path) -> pd.DataFrame:
         row["gpu_uuid"] = prov.get("gpu_info", {}).get("uuid")
         row["host"] = prov.get("host", {}).get("hostname")
         row["git_commit"] = prov.get("harness", {}).get("git_commit")
+        row["started_at"] = d.get("started_at")
         rows.append(row)
     df = pd.DataFrame(rows)
     if df.empty:
         return df
     ok_req = df["all_requests_ok"].fillna(True).astype(bool) if "all_requests_ok" in df else True
     df["valid"] = df["agreement_ok"].fillna(False).astype(bool) & ok_req & ~df["short_run"].fillna(False).astype(bool)
+    # INT4 (FP8 KV) uses FlashInfer attention: before the AOT kernel cache was installed, the A6000
+    # node JIT-compiled the same FlashInfer version with its own CUDA toolkit (see CLAUDE.md CP6).
+    t = pd.to_datetime(df["started_at"], utc=True, errors="coerce")
+    df["flashinfer_build"] = "n/a"
+    is_fi = df.precision == "int4"
+    df.loc[is_fi & (t < FLASHINFER_AOT_INSTALLED), "flashinfer_build"] = "node-jit"
+    df.loc[is_fi & (t >= FLASHINFER_AOT_INSTALLED), "flashinfer_build"] = "aot"
     return df
+
+
+def kernel_build_check(runs: pd.DataFrame, metric: str = "j_per_output_token") -> pd.DataFrame:
+    """Cells measured with both FlashInfer builds: compare the build means (should be within noise)."""
+    d = runs[runs.valid & runs.flashinfer_build.isin(["node-jit", "aot"])]
+    rows = []
+    for k, g in d.groupby(KEYS):
+        if g.flashinfer_build.nunique() < 2:
+            continue
+        a = g[g.flashinfer_build == "node-jit"][metric]
+        b = g[g.flashinfer_build == "aot"][metric]
+        rows.append({**dict(zip(KEYS, k)), "n_jit": len(a), "n_aot": len(b), "mean_jit": a.mean(), "mean_aot": b.mean(),
+                     "aot_over_jit": b.mean() / a.mean(), "cell_cv": g[metric].std() / g[metric].mean()})
+    return pd.DataFrame(rows)
 
 
 def load_capacity(results: Path) -> pd.DataFrame:
@@ -490,6 +513,8 @@ def main(argv=None):
     sensor.to_csv(out / "sensor.csv", index=False)
     acc = load_accuracy(res)
     acc.to_csv(out / "accuracy.csv", index=False)
+    kbc = kernel_build_check(runs, a.metric)
+    kbc.to_csv(out / "kernel_build_check.csv", index=False)
 
     check_cols = [c for c in ["run_id", "gpu_uuid", "host", "valid", "duration_s", "trace_vs_counter",
                               "trace_instant_vs_counter", "zeus_vs_counter", "agreement_ok", "all_requests_ok",
@@ -531,6 +556,7 @@ def main(argv=None):
         _md(sh.head(16)[[c for c in sh.columns if c != "baseline"]] if not sh.empty else sh),
         f"## Q1 — main-effects log-linear fit (R² = {r2:.3f})\n", _md(me),
         "## E5 — INT4 with 8-bit vs 16-bit KV cache\n", _md(abl),
+        "## FlashInfer build check (A6000 INT4: node-JIT vs AOT kernels, same version)\n", _md(kbc),
         "## Batch limits from KV-cache capacity\n", _md(cap),
         "## Decode-phase table\n", _md(tbl),
         "## Prefill / decode split\n", _md(split),
