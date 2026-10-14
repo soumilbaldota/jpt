@@ -122,7 +122,7 @@ def cmd_compare(path: Path, results: Path, include_unverified: bool):
         r = r.to_dict()
         j = _num(r.get("j_per_token"))
         base = {"id": r["id"], "system": r["system"], "ref": r["ref"], "published_model": r.get("model"),
-                "phase": r.get("phase"), "boundary": r["boundary"], "published_j_per_token": j,
+                "phase": r.get("phase"), "boundary": r["boundary"], "batch": _num(r.get("batch")), "published_j_per_token": j,
                 "status": r.get("status")}
         if j is None or ours.empty:
             rows.append({**base, "our_gpu": None, "differences_not_corrected": "context only (not convertible to J/token)" if j is None else "no runs"})

@@ -63,6 +63,76 @@ def table(path: Path, header: list[str], rows: list[list[str]], align: str, capt
     path.write_text("\n".join(lines) + "\n")
 
 
+def _short_model(m) -> str:
+    m = str(m).lower()
+    if m.startswith("3b"):
+        return "3B"
+    if "granite" in m:
+        return "Granite-8B"
+    if "llama" in m:
+        return "Llama-8B"
+    return ""
+
+
+def plot_q2(q2: pd.DataFrame, path: Path):
+    """Published J/token vs. our closest cells (log x). Filled diamond = measured published value,
+    hollow = rated/derived/upper bound. Ours: A6000 (anchor) and, if different, the best GPU."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import matplotlib.ticker as mt
+
+    from .analyze import INK, INK2, _style
+
+    d = q2[q2.our_gpu.notna() & q2.published_j_per_token.notna()]
+    if d.empty:
+        return
+    ids = list(dict.fromkeys(d.id))
+    fig, ax = plt.subplots(figsize=(6.6, 0.4 * len(ids) + 1.3), facecolor="#fcfcfb")
+    _style(ax)
+    labels, seen = [], set()
+
+    def lab(k):
+        if k in seen:
+            return None
+        seen.add(k)
+        return k
+
+    for y, pid in enumerate(ids):
+        g = d[d.id == pid]
+        first = g.iloc[0]
+        pub = first.published_j_per_token
+        bnd = str(first.boundary)
+        measured = not any(w in bnd for w in ["rated", "derived", "assumed"]) and "envelope" not in pid
+        anc = g[g.our_gpu == ANCHOR_GPU]
+        best = g.loc[g.our_j_per_token.idxmin()]
+        xs = [pub, best.our_j_per_token] + ([anc.our_j_per_token.iloc[0]] if len(anc) else [])
+        ax.plot([min(xs), max(xs)], [y, y], color="#e4e3df", lw=2, zorder=1)
+        ax.plot(pub, y, "D", ms=6, zorder=3, color=INK, mfc=INK if measured else "#fcfcfb", mew=1.4,
+                label=lab("published, measured" if measured else "published, rated / derived / bound"))
+        if len(anc):
+            ax.plot(anc.our_j_per_token.iloc[0], y, "o", color="#2a78d6", ms=7, mec="#fcfcfb", mew=1.5, zorder=4,
+                    label=lab(f"ours, {GPU_LABEL[ANCHOR_GPU]}"))
+        if best.our_gpu != ANCHOR_GPU:
+            ax.plot(best.our_j_per_token, y, "s", color="#eb6834", ms=6, mec="#fcfcfb", mew=1.5, zorder=4,
+                    label=lab("ours, best other GPU"))
+            ax.annotate(GPU_LABEL.get(best.our_gpu, best.our_gpu), (best.our_j_per_token, y), xytext=(0, -9),
+                        textcoords="offset points", fontsize=6, color=INK2, ha="center")
+        name = first.system.split(" (")[0]
+        b = f", b{int(first.batch)}" if pd.notna(first.get("batch")) else ""
+        labels.append(f"{name} {first.ref}, {_short_model(first.published_model)}{b} [{bnd.split(' (')[0]}]")
+    ax.set_yticks(range(len(ids)), labels, fontsize=7.5)
+    ax.invert_yaxis()
+    ax.set_xscale("log")
+    ax.xaxis.set_major_formatter(mt.FuncFormatter(lambda v, _: f"{v:g}"))
+    ax.set_xlabel("J per output token (log scale)", fontsize=8, color=INK2)
+    ax.legend(frameon=False, fontsize=7.5, loc="lower center", bbox_to_anchor=(0.4, 1.0), ncol=2)
+    fig.tight_layout()
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--results", default=str(RESULTS))
@@ -277,6 +347,9 @@ def main(argv=None):
               "precision and batch). Ratio = our best / published. Differences are listed in "
               "\\texttt{published\\_comparison.csv}, not corrected. Published values are not yet human-verified.",
               "tab:q2", wide=True)
+
+    if not q2.empty:
+        plot_q2(q2, PAPER / "figures" / "q2_comparison.png")
 
     # ---------------------------------------------------------------- figures
     for f in (an / "figures").glob("*.png"):
