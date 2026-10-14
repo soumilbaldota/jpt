@@ -10,6 +10,6 @@ cd paper
 pdflatex -interaction=nonstopmode -halt-on-error main.tex > build.log
 bibtex main >> build.log
 pdflatex -interaction=nonstopmode -halt-on-error main.tex >> build.log
-pdflatex -interaction=nonstopmode -halt-on-error main.tex >> build.log
-grep -E "Warning: (Reference|Citation)|Undefined control" build.log | sort -u || true
+pdflatex -interaction=nonstopmode -halt-on-error main.tex > build_final.log
+grep -E "Warning: (Reference|Citation)|Undefined control|Overfull" build_final.log | sort -u || true  # final pass only
 echo "built paper/main.pdf"

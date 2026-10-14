@@ -1,6 +1,6 @@
 # Joules per token — analysis report
 
-Runs: 431 (431 valid) | metric: `j_per_output_token` | GPUs: ['a6000', 'l40', 'l40s'] | vLLM: ['0.30.0+cu129'] | harness commits: ['3767e1a', '4033d5c', '6a9905f']
+Runs: 432 (432 valid) | metric: `j_per_output_token` | GPUs: ['a6000', 'l40', 'l40s'] | vLLM: ['0.30.0+cu129'] | harness commits: ['3767e1a', '4033d5c', '6a9905f']
 
 Validity: trace vs counter within 5%, all requests exact, window >= min duration. Excluded runs: 0. Decode runs with effective concurrency < 0.9 x batch: 0.
 
@@ -11,9 +11,9 @@ Validity: trace vs counter within 5%, all requests exact, window >= min duration
 |---|---|---|---|---|---|
 | batch | granite-3.3-8b | 7 | 18.14 | 15.36 | 26.05 |
 | batch | llama-3-8b | 6 | 22.1 | 18.99 | 27.71 |
-| gpu | granite-3.3-8b | 10 | 1.216 | 1.099 | 1.249 |
+| gpu | granite-3.3-8b | 11 | 1.22 | 1.099 | 1.25 |
 | gpu | llama-3-8b | 10 | 1.148 | 1.056 | 1.216 |
-| precision | granite-3.3-8b | 15 | 1.658 | 1.377 | 2.886 |
+| precision | granite-3.3-8b | 15 | 1.658 | 1.377 | 2.983 |
 | precision | llama-3-8b | 15 | 1.533 | 1.24 | 1.761 |
 
 Full table with per-cell propagated uncertainty: `factor_ratios.csv`.
@@ -26,6 +26,7 @@ Full table with per-cell propagated uncertainty: `factor_ratios.csv`.
 | l40 | fp8 | 10 | 0.8668 | 0.8284 | 0.9045 |
 | l40s | bf16 | 10 | 0.8779 | 0.8054 | 0.9473 |
 | l40s | fp8 | 10 | 0.8434 | 0.8006 | 0.8815 |
+| l40s | int4 | 1 | 0.8002 | 0.8002 | 0.8002 |
 
 ## Q1 — Shapley split, baseline RTX A6000 · BF16 · batch 1 → target
 
@@ -50,26 +51,26 @@ Full table with per-cell propagated uncertainty: `factor_ratios.csv`.
 | llama-3-8b | ('l40s', 'fp8', 4) | 6.952 | 0.9736 | 7.14 | 1.142 | 1.698 | 3.684 | 0.06733 | 0.2694 | 0.6633 |
 | llama-3-8b | ('l40', 'fp8', 4) | 6.952 | 0.978 | 7.108 | 1.161 | 1.676 | 3.652 | 0.07622 | 0.2633 | 0.6604 |
 
-## Q1 — main-effects log-linear fit (R² = 0.997)
+## Q1 — main-effects log-linear fit (R² = 0.996)
 
 | term | multiplier_vs_reference |
 |---|---|
-| intercept | 6.943 |
+| intercept | 6.931 |
 | model_llama-3-8b | 0.9189 |
-| gpu_l40 | 0.8804 |
-| gpu_l40s | 0.8582 |
+| gpu_l40 | 0.8739 |
+| gpu_l40s | 0.8455 |
 | precision_fp8 | 0.6497 |
-| precision_int4 | 0.4359 |
-| batch_16 | 0.09126 |
-| batch_28 | 0.06727 |
-| batch_4 | 0.2722 |
-| batch_64 | 0.04742 |
+| precision_int4 | 0.42 |
+| batch_16 | 0.09231 |
+| batch_28 | 0.06805 |
+| batch_4 | 0.2754 |
+| batch_64 | 0.04797 |
 
 ## E5 — INT4 with 8-bit vs 16-bit KV cache
 
 | gpu | model | batch | j_int4_kv16 | j_int4_kv8 | j_bf16 | kv8_over_kv16 | weights_effect_bf16_over_int4kv16 |
 |---|---|---|---|---|---|---|---|
-| l40s | granite-3.3-8b | 1 | 2.014 |  | 6.322 |  | 3.139 |
+| l40s | granite-3.3-8b | 1 | 2.014 | 2.119 | 6.322 | 1.052 | 3.139 |
 | l40s | granite-3.3-8b | 4 | 0.6157 |  | 1.634 |  | 2.655 |
 | l40s | granite-3.3-8b | 16 | 0.2646 |  | 0.5298 |  | 2.002 |
 | l40s | granite-3.3-8b | 28 | 0.2252 |  | 0.3906 |  | 1.735 |
@@ -160,6 +161,7 @@ Full table with per-cell propagated uncertainty: `factor_ratios.csv`.
 | l40s | granite-3.3-8b | fp8 | 16 | 3 | 0.3443 | 0.001054 | 0.003062 | 721.5 | 248.4 | 0.02145 |
 | l40s | granite-3.3-8b | fp8 | 28 | 3 | 0.2621 | 0.001429 | 0.005451 | 1006 | 263.6 | 0.02678 |
 | l40s | granite-3.3-8b | fp8 | 64 | 3 | 0.194 | 0.002615 | 0.01348 | 1479 | 286.9 | 0.04151 |
+| l40s | granite-3.3-8b | int4 | 1 | 1 | 2.119 |  |  | 120.8 | 255.9 | 0.008206 |
 | l40s | granite-3.3-8b | int4-kv16 | 1 | 2 | 2.014 | 0.006213 | 0.003085 | 128 | 257.8 | 0.00774 |
 | l40s | granite-3.3-8b | int4-kv16 | 4 | 3 | 0.6157 | 0.001442 | 0.002341 | 428.2 | 263.6 | 0.00908 |
 | l40s | granite-3.3-8b | int4-kv16 | 16 | 3 | 0.2646 | 0.002538 | 0.00959 | 1102 | 291.5 | 0.01358 |

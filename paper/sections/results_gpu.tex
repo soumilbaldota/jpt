@@ -1,2 +1,25 @@
-\paragraph{GPU type.} % written once the L40S/L40/RTX PRO 6000/H100 groups are complete
+\paragraph{At fixed precision, GPU type is the smallest lever.}
+At the same model, precision and batch (Table~\ref{tab:gpu}), the L40S uses
+\GpuLFourZerosBfOneSixSavePctMedian\% less energy per token than the RTX A6000 in BF16 (median)
+and \GpuLFourZerosFpEightSavePctMedian\% less in FP8. The L40 uses \GpuLFourZeroBfOneSixSavePctMedian\%
+and \GpuLFourZeroFpEightSavePctMedian\% less. Across all cells measured on more than one GPU, the
+worst/best GPU ratio has a median of \GpuAllMedian$\times$ (range \GpuAllMin--\GpuAllMax$\times$),
+an order of magnitude smaller than the batching effect. Two facts explain the small gap. First,
+decode is bound by memory bandwidth, and the GDDR6 bandwidths of these cards differ by only
+12\% (768 vs.\ 864\,GB/s). Second, the A6000 runs at its 300\,W power cap in every decode cell
+(\CapShareASixZeroZeroZero\% of cells), so its \Jt{} is simply the cap divided by throughput,
+while the Ada cards stay below their caps at small batch (L40S:
+\PowerMinLFourZeros--\PowerMaxLFourZeros\,W).
+
+\paragraph{FP8 hardware support matters only once batching has amortized the weights.}
+The A6000 has no FP8 tensor cores, so it serves the FP8 checkpoints as weight-only FP8
+(Marlin kernels that dequantize to BF16). The Ada cards run W8A8 on FP8 tensor cores. At
+batch~1 the FP8 gain over BF16 is almost the same on both (\FpEightGainASixZeroZeroZeroBOne$\times$
+on the A6000 vs.\ \FpEightGainLFourZerosBOne$\times$ on the L40S): decode is memory-bound and
+only the halved weight bytes matter. At batch~64 the gains diverge
+(\FpEightGainASixZeroZeroZeroBSixFour$\times$ vs.\ \FpEightGainLFourZerosBSixFour$\times$).
+With 64 tokens per weight read, compute becomes a large share of each step, and native FP8
+matrix multiplies pay off. For FP8, the ``precision'' and ``hardware'' levers therefore cannot
+be separated, which is why we report the FP8 effect per GPU.
+
 \IfFileExists{tables/gpu_vs_anchor.tex}{\input{tables/gpu_vs_anchor}}{}
