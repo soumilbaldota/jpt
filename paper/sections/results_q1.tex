@@ -51,8 +51,13 @@ batch~64, diluting the decode savings.
 A log-linear main-effects model (model, GPU, precision and batch as categorical factors)
 explains $R^2=\MainEffectsRTwo$ of the variance of $\log$\,\Jt{}. The deviations are the
 interactions above, mainly precision$\times$batch. Table~\ref{tab:shapley} gives the exact
-Shapley split of the reduction from \mbox{A6000$\cdot$BF16$\cdot$batch~1} to the
-most efficient configurations.
+Shapley split of the reduction from \mbox{A6000$\cdot$BF16$\cdot$batch~1} to the most
+efficient configurations. For \ShapTopModel{}, moving to \ShapTopTarget{} cuts \Jt{} by
+\ShapTopTotal$\times$, which splits into batching \ShapTopBatch$\times$, precision
+\ShapTopPrecision$\times$ and GPU \ShapTopGpu$\times$. Equivalently, batching accounts for
+\ShapTopBatchSharePct\% of the log-reduction, precision for \ShapTopPrecisionSharePct\% and
+hardware for \ShapTopGpuSharePct\%. Over all fully measured targets, the median shares are
+\ShapAllBatchSharePctMedian\%, \ShapAllPrecisionSharePctMedian\% and \ShapAllGpuSharePctMedian\%.
 
 \IfFileExists{tables/shapley.tex}{\input{tables/shapley}}{}
 

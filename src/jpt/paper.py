@@ -224,6 +224,18 @@ def main(argv=None):
                 M[macro_name("KvEightGain", "B", b, "Max")] = fmt((1 / v.kv8_over_kv16).max(), 3)
                 M[macro_name("WeightGain", "B", b, "Median")] = fmt(v.weights_effect_bf16_over_int4kv16.median(), 3)
         M["AblationGpus"] = ", ".join(GPU_LABEL.get(g, g) for g in sorted(abl.gpu.unique()))
+    if not sh.empty:
+        top = sh.sort_values("total_ratio", ascending=False).iloc[0]
+        tgt = eval(top.target) if isinstance(top.target, str) else top.target
+        M["ShapTopModel"] = MODEL_LABEL.get(top.model, top.model)
+        M["ShapTopTarget"] = esc(f"{GPU_LABEL.get(tgt[0], tgt[0])}$\\cdot${PREC_LABEL.get(tgt[1], tgt[1])}$\\cdot$batch~{tgt[2]}")
+        M["ShapTopTotal"] = fmt(top.total_ratio, 3)
+        for f_ in ["gpu", "precision", "batch"]:
+            M[macro_name("ShapTop", f_)] = fmt(top[f"{f_}_factor"], 3)
+            M[macro_name("ShapTop", f_, "SharePct")] = fmt(100 * top[f"{f_}_share_of_log"], 2)
+        # shares of log reduction, median over all fully measured targets
+        for f_ in ["gpu", "precision", "batch"]:
+            M[macro_name("ShapAll", f_, "SharePctMedian")] = fmt(100 * sh[f"{f_}_share_of_log"].median(), 2)
     kbc = _read(an, "kernel_build_check.csv")
     if not kbc.empty:
         M["KernelBuildMaxDevPct"] = fmt(100 * (kbc.aot_over_jit - 1).abs().max(), 2)
