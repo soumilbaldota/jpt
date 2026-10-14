@@ -1,6 +1,6 @@
 # Joules per token — analysis report
 
-Runs: 133 (133 valid) | metric: `j_per_output_token` | GPUs: ['a6000'] | vLLM: ['0.30.0+cu129'] | harness commits: ['4033d5c']
+Runs: 431 (431 valid) | metric: `j_per_output_token` | GPUs: ['a6000', 'l40', 'l40s'] | vLLM: ['0.30.0+cu129'] | harness commits: ['3767e1a', '4033d5c', '6a9905f']
 
 Validity: trace vs counter within 5%, all requests exact, window >= min duration. Excluded runs: 0. Decode runs with effective concurrency < 0.9 x batch: 0.
 
@@ -9,39 +9,76 @@ Validity: trace vs counter within 5%, all requests exact, window >= min duration
 
 | factor | model | count | median | min | max |
 |---|---|---|---|---|---|
-| batch | granite-3.3-8b | 3 | 18.02 | 15.36 | 26.05 |
-| batch | llama-3-8b | 2 | 23.71 | 19.7 | 27.71 |
-| precision | granite-3.3-8b | 5 | 2.335 | 1.702 | 2.886 |
-| precision | llama-3-8b | 5 | 1.533 | 1.24 | 1.745 |
+| batch | granite-3.3-8b | 7 | 18.14 | 15.36 | 26.05 |
+| batch | llama-3-8b | 6 | 22.1 | 18.99 | 27.71 |
+| gpu | granite-3.3-8b | 10 | 1.216 | 1.099 | 1.249 |
+| gpu | llama-3-8b | 10 | 1.148 | 1.056 | 1.216 |
+| precision | granite-3.3-8b | 15 | 1.658 | 1.377 | 2.886 |
+| precision | llama-3-8b | 15 | 1.533 | 1.24 | 1.761 |
 
 Full table with per-cell propagated uncertainty: `factor_ratios.csv`.
 
 ## Q1 — GPU vs RTX A6000 (same model, precision, batch)
 
-_(no data yet)_
+| gpu | precision | count | median | min | max |
+|---|---|---|---|---|---|
+| l40 | bf16 | 10 | 0.8763 | 0.8221 | 0.9822 |
+| l40 | fp8 | 10 | 0.8668 | 0.8284 | 0.9045 |
+| l40s | bf16 | 10 | 0.8779 | 0.8054 | 0.9473 |
+| l40s | fp8 | 10 | 0.8434 | 0.8006 | 0.8815 |
 
 ## Q1 — Shapley split, baseline RTX A6000 · BF16 · batch 1 → target
 
 `*_factor` = multiplicative J/token reduction attributed to that factor; their product equals `total_ratio`. Only targets whose 8 corner configurations were all measured appear.
 
-_(no data yet)_
+| model | target | j_baseline | j_target | total_ratio | gpu_factor | precision_factor | batch_factor | gpu_share_of_log | precision_share_of_log | batch_share_of_log |
+|---|---|---|---|---|---|---|---|---|---|---|
+| llama-3-8b | ('l40s', 'fp8', 64) | 6.952 | 0.1753 | 39.64 | 1.125 | 1.512 | 23.3 | 0.03201 | 0.1124 | 0.8556 |
+| granite-3.3-8b | ('l40s', 'fp8', 64) | 7.642 | 0.194 | 39.39 | 1.198 | 1.539 | 21.37 | 0.04916 | 0.1173 | 0.8335 |
+| llama-3-8b | ('l40', 'fp8', 64) | 6.952 | 0.1829 | 38 | 1.118 | 1.507 | 22.56 | 0.03058 | 0.1127 | 0.8567 |
+| granite-3.3-8b | ('l40', 'fp8', 64) | 7.642 | 0.2056 | 37.17 | 1.151 | 1.541 | 20.96 | 0.03886 | 0.1196 | 0.8415 |
+| granite-3.3-8b | ('l40s', 'fp8', 28) | 7.642 | 0.2621 | 29.16 | 1.201 | 1.61 | 15.08 | 0.05429 | 0.1412 | 0.8045 |
+| llama-3-8b | ('l40s', 'fp8', 28) | 6.952 | 0.2435 | 28.55 | 1.12 | 1.6 | 15.92 | 0.03391 | 0.1403 | 0.8258 |
+| granite-3.3-8b | ('l40', 'fp8', 28) | 7.642 | 0.2729 | 28 | 1.157 | 1.632 | 14.83 | 0.04375 | 0.147 | 0.8093 |
+| llama-3-8b | ('l40', 'fp8', 28) | 6.952 | 0.2491 | 27.91 | 1.123 | 1.599 | 15.55 | 0.03472 | 0.141 | 0.8243 |
+| granite-3.3-8b | ('l40s', 'fp8', 16) | 7.642 | 0.3443 | 22.19 | 1.223 | 1.647 | 11.01 | 0.06506 | 0.1611 | 0.7739 |
+| granite-3.3-8b | ('l40', 'fp8', 16) | 7.642 | 0.3563 | 21.45 | 1.185 | 1.662 | 10.89 | 0.0554 | 0.1657 | 0.7789 |
+| llama-3-8b | ('l40s', 'fp8', 16) | 6.952 | 0.3273 | 21.24 | 1.141 | 1.643 | 11.33 | 0.04329 | 0.1625 | 0.7942 |
+| llama-3-8b | ('l40', 'fp8', 16) | 6.952 | 0.3331 | 20.87 | 1.151 | 1.628 | 11.13 | 0.04638 | 0.1604 | 0.7932 |
+| granite-3.3-8b | ('l40s', 'fp8', 4) | 7.642 | 1 | 7.64 | 1.217 | 1.715 | 3.661 | 0.09665 | 0.2652 | 0.6382 |
+| granite-3.3-8b | ('l40', 'fp8', 4) | 7.642 | 1.015 | 7.53 | 1.192 | 1.725 | 3.661 | 0.08714 | 0.27 | 0.6428 |
+| llama-3-8b | ('l40s', 'fp8', 4) | 6.952 | 0.9736 | 7.14 | 1.142 | 1.698 | 3.684 | 0.06733 | 0.2694 | 0.6633 |
+| llama-3-8b | ('l40', 'fp8', 4) | 6.952 | 0.978 | 7.108 | 1.161 | 1.676 | 3.652 | 0.07622 | 0.2633 | 0.6604 |
 
-## Q1 — main-effects log-linear fit (R² = 0.995)
+## Q1 — main-effects log-linear fit (R² = 0.997)
 
 | term | multiplier_vs_reference |
 |---|---|
-| intercept | 6.907 |
-| model_llama-3-8b | 0.892 |
-| precision_fp8 | 0.6653 |
-| precision_int4 | 0.4347 |
-| batch_16 | 0.09287 |
-| batch_28 | 0.06702 |
-| batch_4 | 0.2761 |
-| batch_64 | 0.04797 |
+| intercept | 6.943 |
+| model_llama-3-8b | 0.9189 |
+| gpu_l40 | 0.8804 |
+| gpu_l40s | 0.8582 |
+| precision_fp8 | 0.6497 |
+| precision_int4 | 0.4359 |
+| batch_16 | 0.09126 |
+| batch_28 | 0.06727 |
+| batch_4 | 0.2722 |
+| batch_64 | 0.04742 |
 
 ## E5 — INT4 with 8-bit vs 16-bit KV cache
 
-_(no data yet)_
+| gpu | model | batch | j_int4_kv16 | j_int4_kv8 | j_bf16 | kv8_over_kv16 | weights_effect_bf16_over_int4kv16 |
+|---|---|---|---|---|---|---|---|
+| l40s | granite-3.3-8b | 1 | 2.014 |  | 6.322 |  | 3.139 |
+| l40s | granite-3.3-8b | 4 | 0.6157 |  | 1.634 |  | 2.655 |
+| l40s | granite-3.3-8b | 16 | 0.2646 |  | 0.5298 |  | 2.002 |
+| l40s | granite-3.3-8b | 28 | 0.2252 |  | 0.3906 |  | 1.735 |
+| l40s | granite-3.3-8b | 64 | 0.1848 |  | 0.2671 |  | 1.445 |
+| l40s | llama-3-8b | 1 | 2.18 |  | 6.192 |  | 2.84 |
+| l40s | llama-3-8b | 4 | 0.6318 |  | 1.581 |  | 2.503 |
+| l40s | llama-3-8b | 16 | 0.2585 |  | 0.507 |  | 1.961 |
+| l40s | llama-3-8b | 28 | 0.2113 |  | 0.3664 |  | 1.734 |
+| l40s | llama-3-8b | 64 | 0.1659 |  | 0.2354 |  | 1.419 |
 
 ## Batch limits from KV-cache capacity
 
@@ -52,6 +89,17 @@ _(no data yet)_
 | a6000 | granite-3.3-8b | int4 | 236 | [] |
 | a6000 | llama-3-8b | bf16 | 105 | [] |
 | a6000 | llama-3-8b | fp8 | 130 | [] |
+| l40 | granite-3.3-8b | bf16 | 74 | [] |
+| l40 | granite-3.3-8b | fp8 | 98 | [] |
+| l40 | llama-3-8b | bf16 | 93 | [] |
+| l40 | llama-3-8b | fp8 | 118 | [] |
+| l40s | granite-3.3-8b | bf16 | 74 | [] |
+| l40s | granite-3.3-8b | fp8 | 98 | [] |
+| l40s | granite-3.3-8b | int4-kv16 | 110 | [] |
+| l40s | granite-3.3-8b | int4 | 220 | [] |
+| l40s | llama-3-8b | bf16 | 94 | [] |
+| l40s | llama-3-8b | fp8 | 119 | [] |
+| l40s | llama-3-8b | int4-kv16 | 133 | [] |
 
 ## Decode-phase table
 
@@ -77,11 +125,61 @@ _(no data yet)_
 | a6000 | llama-3-8b | bf16 | 16 | 3 | 0.5822 | 0.0002818 | 0.0004841 | 513.4 | 298.9 | 0.02966 |
 | a6000 | llama-3-8b | bf16 | 28 | 3 | 0.3867 | 0.0002847 | 0.0007362 | 772.9 | 298.9 | 0.03407 |
 | a6000 | llama-3-8b | bf16 | 64 | 3 | 0.2509 | 0.0001208 | 0.0004814 | 1191 | 298.9 | 0.05017 |
-| a6000 | llama-3-8b | fp8 | 1 | 2 | 3.984 | 0.02433 | 0.006106 | 74.76 | 297.9 | 0.01325 |
-| a6000 | llama-3-8b | fp8 | 4 | 2 | 1.107 | 0.0007006 | 0.0006328 | 269.9 | 298.8 | 0.01438 |
-| a6000 | llama-3-8b | fp8 | 16 | 2 | 0.3799 | 0.0004836 | 0.001273 | 786.7 | 298.9 | 0.01884 |
-| a6000 | llama-3-8b | fp8 | 28 | 2 | 0.2786 | 0.0001813 | 0.0006507 | 1074 | 299.2 | 0.02393 |
+| a6000 | llama-3-8b | fp8 | 1 | 3 | 3.989 | 0.01876 | 0.004703 | 74.74 | 298.1 | 0.01325 |
+| a6000 | llama-3-8b | fp8 | 4 | 3 | 1.109 | 0.004063 | 0.003662 | 268.2 | 297.6 | 0.01447 |
+| a6000 | llama-3-8b | fp8 | 16 | 3 | 0.3798 | 0.0003924 | 0.001033 | 786.8 | 298.8 | 0.01884 |
+| a6000 | llama-3-8b | fp8 | 28 | 3 | 0.2787 | 0.0002266 | 0.000813 | 1074 | 299.2 | 0.02392 |
 | a6000 | llama-3-8b | fp8 | 64 | 3 | 0.2022 | 0.0001885 | 0.0009322 | 1478 | 299 | 0.03976 |
+| l40 | granite-3.3-8b | bf16 | 1 | 3 | 6.474 | 0.007338 | 0.001134 | 42.32 | 274 | 0.02348 |
+| l40 | granite-3.3-8b | bf16 | 4 | 3 | 1.683 | 0.01475 | 0.008766 | 152 | 255.9 | 0.02579 |
+| l40 | granite-3.3-8b | bf16 | 16 | 3 | 0.5611 | 0.0009515 | 0.001696 | 493.5 | 276.9 | 0.03049 |
+| l40 | granite-3.3-8b | bf16 | 28 | 3 | 0.4222 | 0.0007834 | 0.001856 | 681.6 | 287.8 | 0.03821 |
+| l40 | granite-3.3-8b | bf16 | 64 | 3 | 0.2835 | 0.001171 | 0.004132 | 1050 | 297.6 | 0.05594 |
+| l40 | granite-3.3-8b | fp8 | 1 | 3 | 3.583 | 0.05246 | 0.01464 | 63.31 | 226.9 | 0.01572 |
+| l40 | granite-3.3-8b | fp8 | 4 | 3 | 1.015 | 0.01222 | 0.01204 | 228.2 | 231.6 | 0.01727 |
+| l40 | granite-3.3-8b | fp8 | 16 | 3 | 0.3563 | 0.003065 | 0.008602 | 698.1 | 248.7 | 0.02192 |
+| l40 | granite-3.3-8b | fp8 | 28 | 3 | 0.2729 | 0.0007494 | 0.002746 | 967 | 263.9 | 0.02748 |
+| l40 | granite-3.3-8b | fp8 | 64 | 3 | 0.2056 | 0.001043 | 0.005071 | 1396 | 286.9 | 0.04337 |
+| l40 | llama-3-8b | bf16 | 1 | 3 | 5.952 | 0.1243 | 0.02088 | 46.4 | 276.2 | 0.02143 |
+| l40 | llama-3-8b | bf16 | 4 | 3 | 1.549 | 0.002167 | 0.001399 | 168.7 | 261.3 | 0.02325 |
+| l40 | llama-3-8b | bf16 | 16 | 3 | 0.5089 | 0.00142 | 0.002791 | 554.1 | 282 | 0.02718 |
+| l40 | llama-3-8b | bf16 | 28 | 3 | 0.379 | 0.0029 | 0.007652 | 774 | 293.3 | 0.03367 |
+| l40 | llama-3-8b | bf16 | 64 | 3 | 0.2464 | 0.0001391 | 0.0005644 | 1213 | 298.9 | 0.04868 |
+| l40 | llama-3-8b | fp8 | 1 | 2 | 3.474 | 0.1111 | 0.03198 | 68.29 | 237.2 | 0.01458 |
+| l40 | llama-3-8b | fp8 | 4 | 3 | 0.978 | 0.007206 | 0.007368 | 250.9 | 245.3 | 0.01571 |
+| l40 | llama-3-8b | fp8 | 16 | 2 | 0.3331 | 0.0006473 | 0.001943 | 781.6 | 260.4 | 0.01955 |
+| l40 | llama-3-8b | fp8 | 28 | 3 | 0.2491 | 0.0004181 | 0.001678 | 1098 | 273.5 | 0.02415 |
+| l40 | llama-3-8b | fp8 | 64 | 3 | 0.1829 | 0.0002336 | 0.001277 | 1623 | 296.9 | 0.03717 |
+| l40s | granite-3.3-8b | bf16 | 1 | 3 | 6.322 | 0.0619 | 0.009791 | 42.54 | 269 | 0.02344 |
+| l40s | granite-3.3-8b | bf16 | 4 | 3 | 1.634 | 0.01126 | 0.006887 | 154.7 | 252.8 | 0.02559 |
+| l40s | granite-3.3-8b | bf16 | 16 | 3 | 0.5298 | 0.004028 | 0.007603 | 515.8 | 273.3 | 0.02997 |
+| l40s | granite-3.3-8b | bf16 | 28 | 3 | 0.3906 | 0.002699 | 0.006909 | 743.3 | 290.3 | 0.03614 |
+| l40s | granite-3.3-8b | bf16 | 64 | 3 | 0.2671 | 0.001102 | 0.004125 | 1174 | 313.5 | 0.05199 |
+| l40s | granite-3.3-8b | fp8 | 1 | 3 | 3.52 | 0.0322 | 0.009146 | 64.21 | 226 | 0.01552 |
+| l40s | granite-3.3-8b | fp8 | 4 | 3 | 1 | 0.004748 | 0.004746 | 234.1 | 234.2 | 0.01689 |
+| l40s | granite-3.3-8b | fp8 | 16 | 3 | 0.3443 | 0.001054 | 0.003062 | 721.5 | 248.4 | 0.02145 |
+| l40s | granite-3.3-8b | fp8 | 28 | 3 | 0.2621 | 0.001429 | 0.005451 | 1006 | 263.6 | 0.02678 |
+| l40s | granite-3.3-8b | fp8 | 64 | 3 | 0.194 | 0.002615 | 0.01348 | 1479 | 286.9 | 0.04151 |
+| l40s | granite-3.3-8b | int4-kv16 | 1 | 2 | 2.014 | 0.006213 | 0.003085 | 128 | 257.8 | 0.00774 |
+| l40s | granite-3.3-8b | int4-kv16 | 4 | 3 | 0.6157 | 0.001442 | 0.002341 | 428.2 | 263.6 | 0.00908 |
+| l40s | granite-3.3-8b | int4-kv16 | 16 | 3 | 0.2646 | 0.002538 | 0.00959 | 1102 | 291.5 | 0.01358 |
+| l40s | granite-3.3-8b | int4-kv16 | 28 | 3 | 0.2252 | 0.002225 | 0.009883 | 1379 | 310.5 | 0.01893 |
+| l40s | granite-3.3-8b | int4-kv16 | 64 | 3 | 0.1848 | 0.001133 | 0.00613 | 1716 | 317.2 | 0.03513 |
+| l40s | llama-3-8b | bf16 | 1 | 3 | 6.192 | 0.04076 | 0.006583 | 46.58 | 288.4 | 0.02141 |
+| l40s | llama-3-8b | bf16 | 4 | 3 | 1.581 | 0.01396 | 0.008824 | 171.5 | 271.2 | 0.02309 |
+| l40s | llama-3-8b | bf16 | 16 | 3 | 0.507 | 0.005416 | 0.01068 | 578.8 | 293.4 | 0.02675 |
+| l40s | llama-3-8b | bf16 | 28 | 3 | 0.3664 | 0.002837 | 0.007743 | 844.8 | 309.5 | 0.03184 |
+| l40s | llama-3-8b | bf16 | 64 | 3 | 0.2354 | 0.001956 | 0.008311 | 1358 | 319.6 | 0.045 |
+| l40s | llama-3-8b | fp8 | 1 | 3 | 3.516 | 0.04048 | 0.01151 | 68.72 | 241.6 | 0.01451 |
+| l40s | llama-3-8b | fp8 | 4 | 3 | 0.9736 | 0.003511 | 0.003606 | 253.3 | 246.6 | 0.01561 |
+| l40s | llama-3-8b | fp8 | 16 | 3 | 0.3273 | 0.001505 | 0.004599 | 801.5 | 262.3 | 0.01933 |
+| l40s | llama-3-8b | fp8 | 28 | 3 | 0.2435 | 0.00123 | 0.005052 | 1137 | 276.8 | 0.02371 |
+| l40s | llama-3-8b | fp8 | 64 | 3 | 0.1753 | 0.000633 | 0.00361 | 1725 | 302.5 | 0.03566 |
+| l40s | llama-3-8b | int4-kv16 | 1 | 2 | 2.18 | 0.00516 | 0.002367 | 129.5 | 282.3 | 0.007657 |
+| l40s | llama-3-8b | int4-kv16 | 4 | 3 | 0.6318 | 0.003556 | 0.005629 | 448.8 | 283.6 | 0.008685 |
+| l40s | llama-3-8b | int4-kv16 | 16 | 2 | 0.2585 | 0.003733 | 0.01444 | 1214 | 313.8 | 0.01238 |
+| l40s | llama-3-8b | int4-kv16 | 28 | 3 | 0.2113 | 0.00128 | 0.006061 | 1563 | 330.2 | 0.01675 |
+| l40s | llama-3-8b | int4-kv16 | 64 | 3 | 0.1659 | 0.0007003 | 0.004222 | 2019 | 334.9 | 0.02985 |
 
 ## Prefill / decode split
 
@@ -107,11 +205,61 @@ _(no data yet)_
 | a6000 | llama-3-8b | bf16 | 16 | 0.5822 | 39.95 | 0.06701 | 0.5432 |
 | a6000 | llama-3-8b | bf16 | 28 | 0.3867 | 39.99 | 0.101 | 0.3477 |
 | a6000 | llama-3-8b | bf16 | 64 | 0.2509 | 39.98 | 0.1556 | 0.2118 |
-| a6000 | llama-3-8b | fp8 | 1 | 3.984 | 43.72 | 0.01072 | 3.942 |
-| a6000 | llama-3-8b | fp8 | 4 | 1.107 | 41.15 | 0.0363 | 1.067 |
-| a6000 | llama-3-8b | fp8 | 16 | 0.3799 | 39.94 | 0.1027 | 0.3409 |
-| a6000 | llama-3-8b | fp8 | 28 | 0.2786 | 39.75 | 0.1394 | 0.2398 |
-| a6000 | llama-3-8b | fp8 | 64 | 0.2022 | 39.76 | 0.192 | 0.1634 |
+| a6000 | llama-3-8b | fp8 | 1 | 3.989 | 43.74 | 0.01071 | 3.946 |
+| a6000 | llama-3-8b | fp8 | 4 | 1.109 | 41.2 | 0.03626 | 1.069 |
+| a6000 | llama-3-8b | fp8 | 16 | 0.3798 | 39.92 | 0.1026 | 0.3408 |
+| a6000 | llama-3-8b | fp8 | 28 | 0.2787 | 39.81 | 0.1395 | 0.2398 |
+| a6000 | llama-3-8b | fp8 | 64 | 0.2022 | 39.62 | 0.1913 | 0.1636 |
+| l40 | granite-3.3-8b | bf16 | 1 | 6.474 | 56.97 | 0.008594 | 6.418 |
+| l40 | granite-3.3-8b | bf16 | 4 | 1.683 | 55.66 | 0.0323 | 1.629 |
+| l40 | granite-3.3-8b | bf16 | 16 | 0.5611 | 52.74 | 0.09179 | 0.5096 |
+| l40 | granite-3.3-8b | bf16 | 28 | 0.4222 | 52.79 | 0.1221 | 0.3707 |
+| l40 | granite-3.3-8b | bf16 | 64 | 0.2835 | 52.3 | 0.1802 | 0.2324 |
+| l40 | granite-3.3-8b | fp8 | 1 | 3.583 | 27.43 | 0.007475 | 3.557 |
+| l40 | granite-3.3-8b | fp8 | 4 | 1.015 | 27.4 | 0.02637 | 0.9882 |
+| l40 | granite-3.3-8b | fp8 | 16 | 0.3563 | 27.76 | 0.07608 | 0.3292 |
+| l40 | granite-3.3-8b | fp8 | 28 | 0.2729 | 27.74 | 0.09926 | 0.2458 |
+| l40 | granite-3.3-8b | fp8 | 64 | 0.2056 | 27.83 | 0.1322 | 0.1784 |
+| l40 | llama-3-8b | bf16 | 1 | 5.952 | 51.33 | 0.008422 | 5.902 |
+| l40 | llama-3-8b | bf16 | 4 | 1.549 | 50.91 | 0.03209 | 1.499 |
+| l40 | llama-3-8b | bf16 | 16 | 0.5089 | 47.45 | 0.09105 | 0.4626 |
+| l40 | llama-3-8b | bf16 | 28 | 0.379 | 47.41 | 0.1222 | 0.3327 |
+| l40 | llama-3-8b | bf16 | 64 | 0.2464 | 47.36 | 0.1877 | 0.2002 |
+| l40 | llama-3-8b | fp8 | 1 | 3.474 | 25.32 | 0.007126 | 3.445 |
+| l40 | llama-3-8b | fp8 | 4 | 0.978 | 25.45 | 0.02542 | 0.9531 |
+| l40 | llama-3-8b | fp8 | 16 | 0.3331 | 25.94 | 0.07604 | 0.3078 |
+| l40 | llama-3-8b | fp8 | 28 | 0.2491 | 25.84 | 0.1013 | 0.2239 |
+| l40 | llama-3-8b | fp8 | 64 | 0.1829 | 25.9 | 0.1383 | 0.1576 |
+| l40s | granite-3.3-8b | bf16 | 1 | 6.322 | 33.79 | 0.005219 | 6.289 |
+| l40s | granite-3.3-8b | bf16 | 4 | 1.634 | 31.93 | 0.01908 | 1.603 |
+| l40s | granite-3.3-8b | bf16 | 16 | 0.5298 | 34.42 | 0.06345 | 0.4962 |
+| l40s | granite-3.3-8b | bf16 | 28 | 0.3906 | 34.15 | 0.08538 | 0.3573 |
+| l40s | granite-3.3-8b | bf16 | 64 | 0.2671 | 34.51 | 0.1262 | 0.2334 |
+| l40s | granite-3.3-8b | fp8 | 1 | 3.52 | 23.14 | 0.006419 | 3.498 |
+| l40s | granite-3.3-8b | fp8 | 4 | 1 | 23.02 | 0.02248 | 0.9779 |
+| l40s | granite-3.3-8b | fp8 | 16 | 0.3443 | 22.99 | 0.06521 | 0.3219 |
+| l40s | granite-3.3-8b | fp8 | 28 | 0.2621 | 23.29 | 0.08676 | 0.2394 |
+| l40s | granite-3.3-8b | fp8 | 64 | 0.194 | 23.12 | 0.1164 | 0.1715 |
+| l40s | granite-3.3-8b | int4-kv16 | 1 | 2.014 | 30.14 | 0.01462 | 1.984 |
+| l40s | granite-3.3-8b | int4-kv16 | 4 | 0.6157 | 29.69 | 0.0471 | 0.5867 |
+| l40s | granite-3.3-8b | int4-kv16 | 16 | 0.2646 | 30.32 | 0.1119 | 0.235 |
+| l40s | granite-3.3-8b | int4-kv16 | 28 | 0.2252 | 30.85 | 0.1338 | 0.195 |
+| l40s | granite-3.3-8b | int4-kv16 | 64 | 0.1848 | 30.72 | 0.1623 | 0.1548 |
+| l40s | llama-3-8b | bf16 | 1 | 6.192 | 29.16 | 0.004599 | 6.163 |
+| l40s | llama-3-8b | bf16 | 4 | 1.581 | 27.6 | 0.01704 | 1.555 |
+| l40s | llama-3-8b | bf16 | 16 | 0.507 | 28.74 | 0.05536 | 0.4789 |
+| l40s | llama-3-8b | bf16 | 28 | 0.3664 | 28.3 | 0.07543 | 0.3387 |
+| l40s | llama-3-8b | bf16 | 64 | 0.2354 | 28.26 | 0.1172 | 0.2078 |
+| l40s | llama-3-8b | fp8 | 1 | 3.516 | 20.07 | 0.005574 | 3.496 |
+| l40s | llama-3-8b | fp8 | 4 | 0.9736 | 19.34 | 0.0194 | 0.9547 |
+| l40s | llama-3-8b | fp8 | 16 | 0.3273 | 19.49 | 0.05816 | 0.3082 |
+| l40s | llama-3-8b | fp8 | 28 | 0.2435 | 19.58 | 0.07852 | 0.2244 |
+| l40s | llama-3-8b | fp8 | 64 | 0.1753 | 19.5 | 0.1086 | 0.1563 |
+| l40s | llama-3-8b | int4-kv16 | 1 | 2.18 | 26.26 | 0.01176 | 2.155 |
+| l40s | llama-3-8b | int4-kv16 | 4 | 0.6318 | 25.81 | 0.03989 | 0.6066 |
+| l40s | llama-3-8b | int4-kv16 | 16 | 0.2585 | 25.69 | 0.09704 | 0.2334 |
+| l40s | llama-3-8b | int4-kv16 | 28 | 0.2113 | 25.7 | 0.1188 | 0.1862 |
+| l40s | llama-3-8b | int4-kv16 | 64 | 0.1659 | 26.01 | 0.1531 | 0.1405 |
 
 ## Sensor characterisation (E0)
 
@@ -130,19 +278,29 @@ _(no data yet)_
 | a6000 | GPU-1f12d6da-ef21-aebc-7b9b-4aeaac467f83 | 79.28 | 298.9 | 371.7 | 273.1 | 1.164 | 1568 | 0.001392 |
 | a6000 | GPU-5abfc36d-da07-aa54-f5f1-0f633def7ae6 | 66.24 | 299 | 365.2 | 284.3 | 1.139 | 1592 | 0.0008059 |
 | a6000 | GPU-74304abd-be3c-3a80-bc48-a442a8b4260d | 70.94 | 299 | 368.7 | 281.2 | 1.152 | 1583 | 0.000995 |
+| a6000 | GPU-74304abd-be3c-3a80-bc48-a442a8b4260d | 73.81 | 299 | 369.5 | 278.2 | 1.147 | 1580 | 0.001099 |
 | a6000 | GPU-dcc94143-a65c-ea0c-f3a2-8973af7bc09a | 59.51 | 298.9 | 363 | 290.7 | 1.133 | 1603 | 0.001289 |
+| l40 | GPU-73cc5bc3-7555-7657-ff82-b075177806b0 | 77.74 | 299.8 | 376.4 | 278.7 | 0.8479 | 1607 | 0.0009205 |
 | l40 | GPU-81636f80-526e-20d7-f73e-b25b1e199b31 | 81.24 | 299.9 | 390.8 | 284.9 | 0.9135 | 1548 | 0.001065 |
+| l40 | GPU-81636f80-526e-20d7-f73e-b25b1e199b31 | 78.18 | 299.4 | 371.1 | 274.2 | 0.9073 | 1628 | 0.0008852 |
+| l40s | GPU-18f2dc76-dcf4-86b9-1055-5c8aa56e7db0 | 78.72 | 348.8 | 210.3 | 162.8 | 0.4995 | 1850 | 0.000936 |
+| l40s | GPU-4006cc34-bf7b-5205-5b8a-faeeb23c7b37 | 79.17 | 348.8 | 208.5 | 161.1 | 0.513 | 1854 | 0.0009173 |
+| l40s | GPU-4006cc34-bf7b-5205-5b8a-faeeb23c7b37 | 81.47 | 348.9 | 211.6 | 162.2 | 0.5093 | 1835 | 0.001233 |
 | l40s | GPU-6f1de0a3-3137-29b5-1375-48627a1179f8 | 84.69 | 343 | 205.1 | 154.5 | 0.5233 | 1865 | 0.001049 |
 | l40s | GPU-6f1de0a3-3137-29b5-1375-48627a1179f8 | 80.46 | 343.5 | 202.4 | 155 | 0.5217 | 1901 | 0.003484 |
 | l40s | GPU-7348c99e-a868-cd47-95d4-b514d5e95fff | 84.62 | 345.7 | 205.6 | 155.3 | 0.5182 | 1888 | 0.0009143 |
+| l40s | GPU-7348c99e-a868-cd47-95d4-b514d5e95fff | 78.72 | 348.7 | 203.1 | 157.3 | 0.5324 | 1912 | 0.001089 |
 | l40s | GPU-8c392705-6150-d6b1-643b-e4f05a5ec32d | 83.57 | 348.6 | 211.7 | 161 | 0.5173 | 1814 | 0.000991 |
 | l40s | GPU-8c392705-6150-d6b1-643b-e4f05a5ec32d | 82.86 | 348.7 | 211.5 | 161.3 | 0.5141 | 1840 | 0.0003479 |
+| l40s | GPU-8e80ff64-241d-ca5b-8d6e-524a59f0fa53 | 81.29 | 348.8 | 207.1 | 158.8 | 0.5282 | 1898 | 9.781e-05 |
 
 ## Accuracy
 
 | ('model', '') | ('precision', '') | ('gpu', '') | ('arc_challenge', 'acc') | ('arc_challenge', 'acc_norm') | ('arc_challenge', 'sample_len') | ('gsm8k', 'exact_match') | ('gsm8k', 'sample_len') | ('hellaswag', 'acc') | ('hellaswag', 'acc_norm') | ('hellaswag', 'sample_len') | ('mmlu', 'acc') | ('mmlu', 'sample_len') | ('mmlu_abstract_algebra', 'acc') | ('mmlu_abstract_algebra', 'sample_len') | ('mmlu_anatomy', 'acc') | ('mmlu_anatomy', 'sample_len') | ('mmlu_astronomy', 'acc') | ('mmlu_astronomy', 'sample_len') | ('mmlu_business_ethics', 'acc') | ('mmlu_business_ethics', 'sample_len') | ('mmlu_clinical_knowledge', 'acc') | ('mmlu_clinical_knowledge', 'sample_len') | ('mmlu_college_biology', 'acc') | ('mmlu_college_biology', 'sample_len') | ('mmlu_college_chemistry', 'acc') | ('mmlu_college_chemistry', 'sample_len') | ('mmlu_college_computer_science', 'acc') | ('mmlu_college_computer_science', 'sample_len') | ('mmlu_college_mathematics', 'acc') | ('mmlu_college_mathematics', 'sample_len') | ('mmlu_college_medicine', 'acc') | ('mmlu_college_medicine', 'sample_len') | ('mmlu_college_physics', 'acc') | ('mmlu_college_physics', 'sample_len') | ('mmlu_computer_security', 'acc') | ('mmlu_computer_security', 'sample_len') | ('mmlu_conceptual_physics', 'acc') | ('mmlu_conceptual_physics', 'sample_len') | ('mmlu_econometrics', 'acc') | ('mmlu_econometrics', 'sample_len') | ('mmlu_electrical_engineering', 'acc') | ('mmlu_electrical_engineering', 'sample_len') | ('mmlu_elementary_mathematics', 'acc') | ('mmlu_elementary_mathematics', 'sample_len') | ('mmlu_formal_logic', 'acc') | ('mmlu_formal_logic', 'sample_len') | ('mmlu_global_facts', 'acc') | ('mmlu_global_facts', 'sample_len') | ('mmlu_high_school_biology', 'acc') | ('mmlu_high_school_biology', 'sample_len') | ('mmlu_high_school_chemistry', 'acc') | ('mmlu_high_school_chemistry', 'sample_len') | ('mmlu_high_school_computer_science', 'acc') | ('mmlu_high_school_computer_science', 'sample_len') | ('mmlu_high_school_european_history', 'acc') | ('mmlu_high_school_european_history', 'sample_len') | ('mmlu_high_school_geography', 'acc') | ('mmlu_high_school_geography', 'sample_len') | ('mmlu_high_school_government_and_politics', 'acc') | ('mmlu_high_school_government_and_politics', 'sample_len') | ('mmlu_high_school_macroeconomics', 'acc') | ('mmlu_high_school_macroeconomics', 'sample_len') | ('mmlu_high_school_mathematics', 'acc') | ('mmlu_high_school_mathematics', 'sample_len') | ('mmlu_high_school_microeconomics', 'acc') | ('mmlu_high_school_microeconomics', 'sample_len') | ('mmlu_high_school_physics', 'acc') | ('mmlu_high_school_physics', 'sample_len') | ('mmlu_high_school_psychology', 'acc') | ('mmlu_high_school_psychology', 'sample_len') | ('mmlu_high_school_statistics', 'acc') | ('mmlu_high_school_statistics', 'sample_len') | ('mmlu_high_school_us_history', 'acc') | ('mmlu_high_school_us_history', 'sample_len') | ('mmlu_high_school_world_history', 'acc') | ('mmlu_high_school_world_history', 'sample_len') | ('mmlu_human_aging', 'acc') | ('mmlu_human_aging', 'sample_len') | ('mmlu_human_sexuality', 'acc') | ('mmlu_human_sexuality', 'sample_len') | ('mmlu_humanities', 'acc') | ('mmlu_humanities', 'sample_len') | ('mmlu_international_law', 'acc') | ('mmlu_international_law', 'sample_len') | ('mmlu_jurisprudence', 'acc') | ('mmlu_jurisprudence', 'sample_len') | ('mmlu_logical_fallacies', 'acc') | ('mmlu_logical_fallacies', 'sample_len') | ('mmlu_machine_learning', 'acc') | ('mmlu_machine_learning', 'sample_len') | ('mmlu_management', 'acc') | ('mmlu_management', 'sample_len') | ('mmlu_marketing', 'acc') | ('mmlu_marketing', 'sample_len') | ('mmlu_medical_genetics', 'acc') | ('mmlu_medical_genetics', 'sample_len') | ('mmlu_miscellaneous', 'acc') | ('mmlu_miscellaneous', 'sample_len') | ('mmlu_moral_disputes', 'acc') | ('mmlu_moral_disputes', 'sample_len') | ('mmlu_moral_scenarios', 'acc') | ('mmlu_moral_scenarios', 'sample_len') | ('mmlu_nutrition', 'acc') | ('mmlu_nutrition', 'sample_len') | ('mmlu_other', 'acc') | ('mmlu_other', 'sample_len') | ('mmlu_philosophy', 'acc') | ('mmlu_philosophy', 'sample_len') | ('mmlu_prehistory', 'acc') | ('mmlu_prehistory', 'sample_len') | ('mmlu_professional_accounting', 'acc') | ('mmlu_professional_accounting', 'sample_len') | ('mmlu_professional_law', 'acc') | ('mmlu_professional_law', 'sample_len') | ('mmlu_professional_medicine', 'acc') | ('mmlu_professional_medicine', 'sample_len') | ('mmlu_professional_psychology', 'acc') | ('mmlu_professional_psychology', 'sample_len') | ('mmlu_public_relations', 'acc') | ('mmlu_public_relations', 'sample_len') | ('mmlu_security_studies', 'acc') | ('mmlu_security_studies', 'sample_len') | ('mmlu_social_sciences', 'acc') | ('mmlu_social_sciences', 'sample_len') | ('mmlu_sociology', 'acc') | ('mmlu_sociology', 'sample_len') | ('mmlu_stem', 'acc') | ('mmlu_stem', 'sample_len') | ('mmlu_us_foreign_policy', 'acc') | ('mmlu_us_foreign_policy', 'sample_len') | ('mmlu_virology', 'acc') | ('mmlu_virology', 'sample_len') | ('mmlu_world_religions', 'acc') | ('mmlu_world_religions', 'sample_len') |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| granite-3.3-8b | bf16 | l40 | 0.6382 | 0.6672 | 1172 | 0.6751 | 1319 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | granite-3.3-8b | fp8 | a6000 | 0.6288 | 0.663 | 1172 | 0.7062 | 1319 | 0.6684 | 0.8433 | 1.004e+04 | 0.6447 | 1.404e+04 | 0.35 | 100 | 0.5481 | 135 | 0.7763 | 152 | 0.62 | 100 | 0.7321 | 265 | 0.7639 | 144 | 0.5 | 100 | 0.58 | 100 | 0.36 | 100 | 0.6069 | 173 | 0.3824 | 102 | 0.8 | 100 | 0.5915 | 235 | 0.4474 | 114 | 0.6069 | 145 | 0.463 | 378 | 0.4683 | 126 | 0.46 | 100 | 0.7677 | 310 | 0.5665 | 203 | 0.71 | 100 | 0.8 | 165 | 0.7929 | 198 | 0.886 | 193 | 0.6128 | 390 | 0.3704 | 270 | 0.6891 | 238 | 0.3444 | 151 | 0.8477 | 545 | 0.5556 | 216 | 0.8235 | 204 | 0.8017 | 237 | 0.7175 | 223 | 0.7099 | 131 | 0.6166 | 4705 | 0.7934 | 121 | 0.7593 | 108 | 0.7607 | 163 | 0.4464 | 112 | 0.767 | 103 | 0.8504 | 234 | 0.68 | 100 | 0.8186 | 783 | 0.685 | 346 | 0.505 | 895 | 0.683 | 306 | 0.6907 | 3107 | 0.6849 | 311 | 0.7037 | 324 | 0.5 | 282 | 0.5085 | 1534 | 0.5846 | 272 | 0.6618 | 612 | 0.6545 | 110 | 0.7347 | 245 | 0.7338 | 3077 | 0.8557 | 201 | 0.5544 | 3153 | 0.92 | 100 | 0.5 | 166 | 0.8187 | 171 |
+| granite-3.3-8b | fp8 | l40s | 0.6263 | 0.6647 | 1172 | 0.7096 | 1319 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | llama-3-8b | fp8 | a6000 | 0.552 | 0.5956 | 1172 | 0.4761 | 1319 | 0.62 | 0.8181 | 1.004e+04 | 0.6527 | 1.404e+04 | 0.32 | 100 | 0.6815 | 135 | 0.6908 | 152 | 0.65 | 100 | 0.7585 | 265 | 0.7639 | 144 | 0.48 | 100 | 0.55 | 100 | 0.35 | 100 | 0.6243 | 173 | 0.451 | 102 | 0.8 | 100 | 0.6 | 235 | 0.4825 | 114 | 0.669 | 145 | 0.4206 | 378 | 0.4683 | 126 | 0.36 | 100 | 0.7903 | 310 | 0.5468 | 203 | 0.67 | 100 | 0.7576 | 165 | 0.8131 | 198 | 0.8912 | 193 | 0.6462 | 390 | 0.4111 | 270 | 0.7311 | 238 | 0.4437 | 151 | 0.8422 | 545 | 0.5417 | 216 | 0.8431 | 204 | 0.8397 | 237 | 0.7265 | 223 | 0.7634 | 131 | 0.5938 | 4705 | 0.8595 | 121 | 0.7222 | 108 | 0.7362 | 163 | 0.5357 | 112 | 0.8932 | 103 | 0.9017 | 234 | 0.81 | 100 | 0.8225 | 783 | 0.7283 | 346 | 0.4022 | 895 | 0.7549 | 306 | 0.7271 | 3107 | 0.746 | 311 | 0.716 | 324 | 0.5 | 282 | 0.4694 | 1534 | 0.7059 | 272 | 0.7239 | 612 | 0.7091 | 110 | 0.7429 | 245 | 0.7585 | 3077 | 0.8507 | 201 | 0.5639 | 3153 | 0.87 | 100 | 0.5723 | 166 | 0.8246 | 171 |
 
 ## Figures
