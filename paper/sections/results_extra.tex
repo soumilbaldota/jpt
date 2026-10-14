@@ -1,2 +1,31 @@
-\subsection{Accuracy and ablations}
+\subsection{Separating the weight and KV-cache effects (E5)}
+\label{sec:e5}
+Our INT4 setting changes two things at once: 4-bit weights and an 8-bit (FP8) KV cache. The
+ablation serves the same INT4 weights with a 16-bit KV cache (\AblationGpus). The two parts
+behave in opposite ways as batch grows. The weight effect (BF16 vs.\ INT4 weights, both with a
+16-bit KV cache) shrinks from \WeightGainBOneMedian$\times$ at batch~1 to
+\WeightGainBSixFourMedian$\times$ at batch~64. The KV-cache effect (16-bit vs.\ 8-bit KV, both
+with INT4 weights) grows from \KvEightGainBOneMedian$\times$ (range
+\KvEightGainBOneMin--\KvEightGainBOneMax) at batch~1 to \KvEightGainBSixFourMedian$\times$ at
+batch~64. At batch~1 the weights dominate the bytes read per step. At batch~64 the 64 sequences'
+KV caches (up to 2{,}048 tokens each) are read every step and dominate instead. One caveat: an
+FP8 KV cache also switches vLLM's attention backend from FlashAttention-2 to FlashInfer, so the
+KV comparison includes a backend change; it is smallest where attention matters least (batch~1).
+
+\subsection{Accuracy}
+\label{sec:acc}
+Table~\ref{tab:acc} reports accuracy for every model and precision. FP8 is reported on both
+kinds of card, since weight-only FP8 (A6000) and W8A8 (Ada) are different numerics.
+\input{sections/accuracy_text}
 \IfFileExists{tables/accuracy.tex}{\input{tables/accuracy}}{}
+
+\subsection{Measurement consistency}
+\label{sec:consistency}
+Each (GPU, model, precision) group runs on one board, but different groups of a GPU type may
+use different boards. Per-job fingerprints show that boards of one type differ by up to
+\BoardRangeMaxPct\% in energy per fixed matmul (\BoardRangeAnchorPct\% across A6000 boards),
+which bounds the board contribution to any within-type comparison. One A6000 group (Granite
+INT4) was split across two boards and two builds of the same FlashInfer version (node-compiled
+vs.\ the official prebuilt cache). Across the \KernelBuildNCells{} cells measured with both, the
+means differ by at most \KernelBuildMaxDevPct\%. That matches the 2.2\% difference between the
+two boards' fingerprints, with prefill (compute-bound) showing the largest gap.

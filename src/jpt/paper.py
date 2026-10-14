@@ -43,6 +43,8 @@ def fmt(x, digits=3) -> str:
         return "--"
     if abs(x) >= 100:
         return f"{x:,.0f}"
+    if digits == 3 and 1 <= abs(x) < 10:
+        return f"{x:.2f}"  # keep trailing zeros: 1.00, 2.90
     return f"{x:.{digits}g}"
 
 
@@ -213,6 +215,15 @@ def main(argv=None):
             M["BatchOneToSixtyFourMedian"] = fmt(r.median(), 3)
             M["BatchOneToSixtyFourMin"] = fmt(r.min(), 3)
             M["BatchOneToSixtyFourMax"] = fmt(r.max(), 3)
+    if not abl.empty:
+        for b in [1, 64]:
+            v = abl[abl.batch == b]
+            if len(v):
+                M[macro_name("KvEightGain", "B", b, "Median")] = fmt((1 / v.kv8_over_kv16).median(), 3)
+                M[macro_name("KvEightGain", "B", b, "Min")] = fmt((1 / v.kv8_over_kv16).min(), 3)
+                M[macro_name("KvEightGain", "B", b, "Max")] = fmt((1 / v.kv8_over_kv16).max(), 3)
+                M[macro_name("WeightGain", "B", b, "Median")] = fmt(v.weights_effect_bf16_over_int4kv16.median(), 3)
+        M["AblationGpus"] = ", ".join(GPU_LABEL.get(g, g) for g in sorted(abl.gpu.unique()))
     kbc = _read(an, "kernel_build_check.csv")
     if not kbc.empty:
         M["KernelBuildMaxDevPct"] = fmt(100 * (kbc.aot_over_jit - 1).abs().max(), 2)
@@ -244,6 +255,10 @@ def main(argv=None):
     if not boards.empty:
         cv = boards.groupby("gpu").mj_per_matmul.agg(lambda x: x.std() / x.mean() if len(x) > 1 else float("nan"))
         M["BoardCvMaxPct"] = fmt(100 * cv.max(), 2)
+        rng = boards.groupby("gpu").mj_per_matmul.agg(lambda x: (x.max() / x.min() - 1) if len(x) > 1 else float("nan"))
+        M["BoardRangeMaxPct"] = fmt(100 * rng.max(), 2)
+        if ANCHOR_GPU in rng.index:
+            M["BoardRangeAnchorPct"] = fmt(100 * rng[ANCHOR_GPU], 2)
         M["NBoards"] = str(boards.uuid.nunique())
 
     # counter-polling test (results/sensor/<gpu>/counter_poll__<job>.json)
