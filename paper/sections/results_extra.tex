@@ -16,7 +16,7 @@ KV comparison includes a backend change; it is smallest where attention matters 
 \label{sec:e6}
 The proposal's L4 has 24\,GB. We emulate its memory budget on an RTX A6000 by giving vLLM only
 21.6\,GB (24\,GB$\times$0.9). Granite BF16 then fits at most \ESixGraniteFit{} concurrent
-2{,}048-token requests (83 on the full card). Its best \Jt{} is \ESixGraniteJCap\,J at that batch,
+2{,}048-token requests (\CapASixZeroZeroZeroGraniteBfOneSix{} on the full card). Its best \Jt{} is \ESixGraniteJCap\,J at that batch,
 \ESixGranitePenalty$\times$ the \ESixGraniteJSixFour\,J the same card reaches at batch~64.
 \ifdefined\ESixLlamaPenalty For Llama-3-8B the limit is \ESixLlamaFit{} requests and the penalty
 \ESixLlamaPenalty$\times$.\fi{} Our analytic capacity model predicts vLLM's measured KV capacity on the
