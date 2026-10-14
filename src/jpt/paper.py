@@ -247,6 +247,36 @@ def main(argv=None):
         if len(c):
             M["TpotNpPointMinMs"] = fmt(1e3 * c.tpot_mean_s_mean.min(), 3)
             M["TpotNpPointMaxMs"] = fmt(1e3 * c.tpot_mean_s_mean.max(), 3)
+    # E6: L4-sized memory budget (bf16-mem24) vs the full card at the same GPU
+    if not cap.empty and not dec.empty:
+        for _, c in cap[cap.precision == "bf16-mem24"].iterrows():
+            fit = c.max_batch_fits
+            if pd.isna(fit):
+                continue
+            fit = int(fit)
+            k = macro_name("ESix", str(c.model).split("-")[0])
+            capcell = dec[(dec.gpu == c.gpu) & (dec.model == c.model) & (dec.precision == "bf16-mem24") & (dec.batch == fit)]
+            full = dec[(dec.gpu == c.gpu) & (dec.model == c.model) & (dec.precision == "bf16") & (dec.batch == 64)]
+            M[k + "Fit"] = str(fit)
+            if len(capcell) and len(full):
+                M[k + "JCap"] = fmt(capcell.j_per_output_token_mean.iloc[0], 3)
+                M[k + "JSixFour"] = fmt(full.j_per_output_token_mean.iloc[0], 3)
+                M[k + "Penalty"] = fmt(capcell.j_per_output_token_mean.iloc[0] / full.j_per_output_token_mean.iloc[0], 3)
+    # analytic capacity model (jpt.plan): L4 predictions and validation against vLLM's measured capacity
+    from .config import load_config
+    from .plan import max_batch as plan_max_batch
+
+    cfgx = load_config("configs/experiment.yaml")
+    for m in ["granite-3.3-8b", "llama-3-8b"]:
+        for p_ in GRID_PRECISIONS:
+            M[macro_name("PlanLFour", m.split("-")[0], p_)] = str(plan_max_batch(cfgx, "l4", m, p_))
+    if not cap.empty:
+        errs = []
+        for _, c in cap[cap.precision.isin(GRID_PRECISIONS) & cap.max_batch_fits.notna()].iterrows():
+            if c.gpu in cfgx["gpus"]:
+                errs.append(abs(plan_max_batch(cfgx, c.gpu, c.model, c.precision) - int(c.max_batch_fits)) / int(c.max_batch_fits))
+        if errs:
+            M["PlanCapErrMaxPct"] = fmt(100 * max(errs), 2)
     kbc = _read(an, "kernel_build_check.csv")
     if not kbc.empty:
         M["KernelBuildMaxDevPct"] = fmt(100 * (kbc.aot_over_jit - 1).abs().max(), 2)

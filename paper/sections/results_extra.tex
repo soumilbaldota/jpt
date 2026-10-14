@@ -12,6 +12,20 @@ KV caches (up to 2{,}048 tokens each) are read every step and dominate instead. 
 FP8 KV cache also switches vLLM's attention backend from FlashAttention-2 to FlashInfer, so the
 KV comparison includes a backend change; it is smallest where attention matters least (batch~1).
 
+\subsection{Memory limits batch (E6)}
+\label{sec:e6}
+The proposal's L4 has 24\,GB. We emulate its memory budget on an RTX A6000 by giving vLLM only
+21.6\,GB (24\,GB$\times$0.9). Granite BF16 then fits at most \ESixGraniteFit{} concurrent
+2{,}048-token requests (83 on the full card). Its best \Jt{} is \ESixGraniteJCap\,J at that batch,
+\ESixGranitePenalty$\times$ the \ESixGraniteJSixFour\,J the same card reaches at batch~64.
+\ifdefined\ESixLlamaPenalty For Llama-3-8B the limit is \ESixLlamaFit{} requests and the penalty
+\ESixLlamaPenalty$\times$.\fi{} Our analytic capacity model predicts vLLM's measured KV capacity on the
+48\,GB cards within \PlanCapErrMaxPct\%. For a real L4 it gives \PlanLFourGraniteBfOneSix{}
+(Granite) and \PlanLFourLlamaBfOneSix{} (Llama) concurrent requests in BF16,
+\PlanLFourGraniteFpEight{} and \PlanLFourLlamaFpEight{} in FP8, and \PlanLFourGraniteIntFour{} and
+\PlanLFourLlamaIntFour{} with INT4. On a 24\,GB card, quantization therefore matters twice: it
+shrinks the bytes per token, and it frees the memory that batching needs.
+
 \subsection{Accuracy}
 \label{sec:acc}
 Table~\ref{tab:acc} reports accuracy for every model and precision. FP8 is reported on both
