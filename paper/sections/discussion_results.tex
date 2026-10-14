@@ -12,8 +12,10 @@ bandwidth. Its larger effect is indirect: FP8 tensor cores let FP8 keep paying o
 Our Q2 comparison suggests a checklist for reading any J/token claim: (i) the measurement boundary
 (chip, card, server, facility); (ii) whether power was measured or taken from a rating; (iii)
 the batch size and whether the comparison point was batched; (iv) the model size and the
-precision of weights and KV cache. In our table, every one of these moves a figure by
-2--10$\times$, as much as the architectural differences the papers emphasize.
+precision of weights and KV cache. Each of these moves a figure by 2$\times$ or more (the
+boundary alone by 2.4$\times$ for Gemini, rated vs.\ measured power by up to 4.1$\times$, batch
+by \BatchOneToSixtyFourMedian$\times$), as much as or more than the architectural differences
+the papers emphasize.
 
 \paragraph{Practical notes on GPU energy measurement.}
 Three issues would have silently corrupted our results without explicit checks. First, NVML's
