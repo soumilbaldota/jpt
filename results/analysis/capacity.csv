@@ -4,6 +4,7 @@ a6000,granite-3.3-8b,bf16,83,[]
 a6000,granite-3.3-8b,fp8,107,[]
 a6000,granite-3.3-8b,int4-kv16,118,[]
 a6000,granite-3.3-8b,int4,236,[]
+a6000,llama-3-8b,bf16-mem24,14,"[16, 28, 64]"
 a6000,llama-3-8b,bf16,105,[]
 a6000,llama-3-8b,fp8,130,[]
 a6000,llama-3-8b,int4-kv16,143,[]
