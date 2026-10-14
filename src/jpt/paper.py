@@ -266,6 +266,34 @@ def main(argv=None):
     if not cap.empty:  # vLLM-reported KV capacity (max concurrent 2,048-token requests)
         for _, c in cap[cap.max_batch_fits.notna()].iterrows():
             M[macro_name("Cap", c.gpu, str(c.model).split("-")[0], c.precision)] = str(int(c.max_batch_fits))
+    # accuracy: change vs BF16 (percentage points) per model / task / precision, and FP8 numerics check
+    if not acc.empty:
+        main_metric = {"gsm8k": ("exact_match", "strict-match"), "arc_challenge": ("acc_norm", "none"),
+                       "hellaswag": ("acc_norm", "none"), "mmlu": ("acc", "none")}
+        am = acc[acc.apply(lambda r: r.task in main_metric and r.metric == main_metric[r.task][0]
+                           and (r.task != "gsm8k" or r["filter"] == "strict-match"), axis=1)]
+        val = am.groupby(["model", "precision", "task"]).value.mean() * 100  # mean over GPUs where repeated
+        for (m, t), v in val.xs("bf16", level="precision").items() if "bf16" in val.index.get_level_values(1) else []:
+            for p_ in ["fp8", "int4"]:
+                if (m, p_, t) in val.index:
+                    M[macro_name("AccDelta", m.split("-")[0], p_, t)] = f"{val[(m, p_, t)] - v:+.1f}"
+        deltas = {}
+        for p_ in ["fp8", "int4"]:
+            ds = [val[(m, p_, t)] - val[(m, "bf16", t)] for m in val.index.get_level_values(0).unique()
+                  for t in main_metric if (m, p_, t) in val.index and (m, "bf16", t) in val.index]
+            if ds:
+                M[macro_name("AccDelta", p_, "Min")] = f"{min(ds):+.1f}"
+                M[macro_name("AccDelta", p_, "Max")] = f"{max(ds):+.1f}"
+                M[macro_name("AccDelta", p_, "N")] = str(len(ds))
+        f8 = am[am.precision == "fp8"].pivot_table(index=["model", "task"], columns="gpu", values="value") * 100
+        if ANCHOR_GPU in f8 and f8.shape[1] > 1:
+            other = [c for c in f8.columns if c != ANCHOR_GPU]
+            diff = (f8[other].sub(f8[ANCHOR_GPU], axis=0)).abs().stack().dropna()
+            if len(diff):
+                M["AccFpEightNumericsMaxDiff"] = f"{diff.max():.1f}"
+        se = am.groupby("task").stderr.median() * 100
+        for t, v in se.items():
+            M[macro_name("AccStderr", t)] = f"{v:.1f}"
     # sensor characterisation numbers quoted in the text
     if not sensor.empty:
         for _, r in sensor.iterrows():

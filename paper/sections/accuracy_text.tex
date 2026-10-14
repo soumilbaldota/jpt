@@ -1,1 +1,10 @@
-% accuracy discussion: written once all accuracy jobs finish
+Across models and tasks, FP8 changes accuracy relative to BF16 by \AccDeltaFpEightMin{} to
+\AccDeltaFpEightMax{} points, and weight-only FP8 (A6000) and W8A8 FP8 (Ada) give the same scores
+within \AccFpEightNumericsMaxDiff{} points. The tasks' standard errors are about
+\AccStderrGsmEightk{} points (GSM8K, ARC) and \AccStderrMmlu{} points (HellaSwag, MMLU), so FP8
+is within noise everywhere except Granite's GSM8K score (\AccDeltaGraniteFpEightGsmEightk{}
+points). Small numeric changes can flip long greedy generations, so we do not read that as an
+improvement. INT4 (GPTQ weights with an uncalibrated FP8 KV cache) costs \AccDeltaIntFourMax{} to
+\AccDeltaIntFourMin{} points, most on multi-step arithmetic (GSM8K, Llama
+\AccDeltaLlamaIntFourGsmEightk{} points). Its energy savings are therefore not free, whereas FP8's
+are nearly so.
