@@ -7,6 +7,7 @@ Run after `python -m jpt.analyze` and `python -m jpt.published compare --all`.
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import re
 import shutil
@@ -265,6 +266,24 @@ def main(argv=None):
     if not cap.empty:  # vLLM-reported KV capacity (max concurrent 2,048-token requests)
         for _, c in cap[cap.max_batch_fits.notna()].iterrows():
             M[macro_name("Cap", c.gpu, str(c.model).split("-")[0], c.precision)] = str(int(c.max_batch_fits))
+    # sensor characterisation numbers quoted in the text
+    if not sensor.empty:
+        for _, r in sensor.iterrows():
+            M[macro_name("UpdPowerMs", r.gpu)] = f"{r.update_power_usage_ms:.0f}"
+            M[macro_name("UpdCounterMs", r.gpu)] = f"{r.update_energy_counter_ms:.0f}"
+        M["RiseNinetyMaxS"] = f"{sensor.step_rise_90_ms.max() / 1000:.1f}"
+        M["SquareWorstMaxPct"] = f"{100 * sensor.square_worst_trace_vs_counter.max():.0f}"
+    pilot = Path(a.results) / "sensor_pilot"
+    for f in pilot.glob("*/summary.json"):
+        d = json.loads(f.read_text())
+        M["PilotSteadyDiffPct"] = f"{100 * d['steady']['trace_vs_counter']:.0f}"
+    # boards behind the split A6000 INT4 group (node-JIT vs AOT FlashInfer): fingerprint difference
+    if not runs.empty and "flashinfer_build" in runs and not boards.empty:
+        r4 = runs[(runs.gpu == ANCHOR_GPU) & runs.flashinfer_build.isin(["node-jit", "aot"])]
+        fp = boards.groupby("uuid").mj_per_matmul.mean()
+        u = {b: r4[r4.flashinfer_build == b].gpu_uuid.dropna().unique() for b in ["node-jit", "aot"]}
+        if all(len(v) == 1 and v[0] in fp.index for v in u.values()):
+            M["SplitBoardDiffPct"] = f"{100 * (fp[u['aot'][0]] / fp[u['node-jit'][0]] - 1):.1f}"
     # analytic capacity model (jpt.plan): L4 predictions and validation against vLLM's measured capacity
     from .config import load_config
     from .plan import max_batch as plan_max_batch
@@ -321,8 +340,6 @@ def main(argv=None):
         M["NBoards"] = str(boards.uuid.nunique())
 
     # counter-polling test (results/sensor/<gpu>/counter_poll__<job>.json)
-    import json
-
     cp_rows = []
     for f in sorted((Path(a.results) / "sensor").glob("*/counter_poll__*.json")):
         d = json.loads(f.read_text())
@@ -341,7 +358,9 @@ def main(argv=None):
             if gpu == ANCHOR_GPU:
                 for m, _ in modes:
                     if m in g.index:
-                        M[macro_name("CounterPoll", m.replace("counter_", ""))] = fmt(100 * (g.loc[m, "counter_w"] / ref - 1), 2)
+                        err = 100 * (g.loc[m, "counter_w"] / ref - 1)
+                        M[macro_name("CounterPoll", m.replace("counter_", ""))] = fmt(err, 2)
+                        M[macro_name("CounterPollAbs", m.replace("counter_", ""))] = f"{abs(err):.1f}" if abs(err) < 2 else f"{abs(err):.0f}"
         table(PAPER / "tables" / "counterpoll.tex", ["GPU", "Driver", "Board W", *[f"{lab}" for _, lab in modes]], rows,
               "llr" + "r" * len(modes), "Energy-counter error (\\%) relative to board power while a matmul load holds the "
               "card at its power cap, by how often the counter is read during the 20\\,s window (mean of 2 repeats). "
