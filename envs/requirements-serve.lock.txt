@@ -48,6 +48,7 @@ fastapi-cloud-cli==0.26.0
 fastar==0.12.0
 fastsafetensors==0.4.0
 filelock==4.1.1
+flashinfer-jit-cache==0.6.18.post1+cu129
 flashinfer-python==0.6.18.post1
 fonttools==4.66.1
 frozenlist==1.8.0
