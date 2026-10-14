@@ -59,6 +59,9 @@ impl VllmServer {
             .env("VLLM_NO_USAGE_STATS", "1")
             .env("CUDA_DEVICE_ORDER", "PCI_BUS_ID")
             .env("HF_HUB_OFFLINE", "1")
+            // FlashInfer's top-k/top-p sampler JIT-compiles at startup on some GPUs (needs ninja +
+            // nvcc, absent here). Our requests are greedy and never use it; vLLM's own kernels do.
+            .env("VLLM_USE_FLASHINFER_SAMPLER", "0")
             .stdin(Stdio::null())
             .stdout(Stdio::from(log))
             .stderr(Stdio::from(err))
@@ -181,6 +184,7 @@ pub fn parse_prometheus(text: &str) -> BTreeMap<String, f64> {
 
 pub fn describe(s: &VllmServer, fit: Option<u32>) -> Value {
     json!({"model_path": s.model_path, "command": s.command(), "startup_s": s.startup_s,
+           "env": {"VLLM_USE_FLASHINFER_SAMPLER": "0", "CUDA_DEVICE_ORDER": "PCI_BUS_ID", "HF_HUB_OFFLINE": "1"},
            "capacity": s.capacity(), "max_batch_fits": fit, "kernel_notes": s.kernel_notes(),
            "log": s.log_path.display().to_string()})
 }

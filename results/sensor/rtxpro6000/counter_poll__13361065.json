@@ -1,0 +1,167 @@
+{
+ "gpu": {
+  "nvml_index": 0,
+  "name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+  "uuid": "GPU-1bbffef5-e418-8968-457f-903fd81ace7e",
+  "driver": "575.57.08",
+  "memory_total_gb": 102.641958912,
+  "power_limit_w": 600.0,
+  "power_default_limit_w": 600.0,
+  "max_sm_clock_mhz": 2430,
+  "max_mem_clock_mhz": 12481,
+  "persistence_mode": 1,
+  "cuda_driver_version": 12090,
+  "vbios": "98.02.8D.00.01",
+  "compute_capability": [
+   12,
+   0
+  ]
+ },
+ "seconds": 20,
+ "rows": [
+  {
+   "counter_w": 597.7646167315085,
+   "duration_s": 20.00239503197372,
+   "n_reads": 0,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 599.022,
+   "sm_clock_end_mhz": 2332,
+   "matmul_per_s": 2745.721195497293,
+   "counter_j_per_matmul": 0.2177076892263433,
+   "mode": "edges_only",
+   "rep": 0
+  },
+  {
+   "counter_w": 598.9276911283375,
+   "duration_s": 20.002668397966772,
+   "n_reads": 200,
+   "power_usage_mean_w": 599.224325,
+   "power_usage_end_w": 599.593,
+   "sm_clock_end_mhz": 2317,
+   "matmul_per_s": 2729.5358256076356,
+   "counter_j_per_matmul": 0.21942474083299754,
+   "mode": "power_100ms",
+   "rep": 0
+  },
+  {
+   "counter_w": 599.437772469758,
+   "duration_s": 20.002551642013714,
+   "n_reads": 20,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 599.634,
+   "sm_clock_end_mhz": 2317,
+   "matmul_per_s": 2725.852230046332,
+   "counter_j_per_matmul": 0.21990838896632675,
+   "mode": "counter_1000ms",
+   "rep": 0
+  },
+  {
+   "counter_w": 599.4246568500639,
+   "duration_s": 20.004982883110642,
+   "n_reads": 196,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 599.424,
+   "sm_clock_end_mhz": 2317,
+   "matmul_per_s": 2726.070815388779,
+   "counter_j_per_matmul": 0.21988594480608784,
+   "mode": "counter_100ms",
+   "rep": 0
+  },
+  {
+   "counter_w": 599.5117461324812,
+   "duration_s": 20.00214687595144,
+   "n_reads": 1667,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 599.619,
+   "sm_clock_end_mhz": 2302,
+   "matmul_per_s": 2719.0081313415526,
+   "counter_j_per_matmul": 0.2204891332328173,
+   "mode": "counter_10ms",
+   "rep": 0
+  },
+  {
+   "counter_w": 599.6030425505767,
+   "duration_s": 20.00212999084033,
+   "n_reads": 6196,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 599.646,
+   "sm_clock_end_mhz": 2317,
+   "matmul_per_s": 2728.509414996915,
+   "counter_j_per_matmul": 0.21975480064497213,
+   "mode": "counter_1ms",
+   "rep": 0
+  },
+  {
+   "counter_w": 602.3896406277828,
+   "duration_s": 20.002646439010277,
+   "n_reads": 0,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 599.794,
+   "sm_clock_end_mhz": 2325,
+   "matmul_per_s": 2731.588550874947,
+   "counter_j_per_matmul": 0.2205272241439265,
+   "mode": "edges_only",
+   "rep": 1
+  },
+  {
+   "counter_w": 599.4689412616439,
+   "duration_s": 20.00353675498627,
+   "n_reads": 200,
+   "power_usage_mean_w": 599.7029699999999,
+   "power_usage_end_w": 599.33,
+   "sm_clock_end_mhz": 2325,
+   "matmul_per_s": 2732.866725999,
+   "counter_j_per_matmul": 0.2193553514917592,
+   "mode": "power_100ms",
+   "rep": 1
+  },
+  {
+   "counter_w": 599.438227547181,
+   "duration_s": 20.002431358210742,
+   "n_reads": 20,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 599.866,
+   "sm_clock_end_mhz": 2325,
+   "matmul_per_s": 2734.5175704126377,
+   "counter_j_per_matmul": 0.21921169351152714,
+   "mode": "counter_1000ms",
+   "rep": 1
+  },
+  {
+   "counter_w": 599.3995689486974,
+   "duration_s": 20.002406776882708,
+   "n_reads": 196,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 599.685,
+   "sm_clock_end_mhz": 2325,
+   "matmul_per_s": 2735.0708647335096,
+   "counter_j_per_matmul": 0.2191532134239965,
+   "mode": "counter_100ms",
+   "rep": 1
+  },
+  {
+   "counter_w": 599.3952061365928,
+   "duration_s": 20.003101254813373,
+   "n_reads": 1667,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 599.825,
+   "sm_clock_end_mhz": 2325,
+   "matmul_per_s": 2734.575969155656,
+   "counter_j_per_matmul": 0.21919127970749544,
+   "mode": "counter_10ms",
+   "rep": 1
+  },
+  {
+   "counter_w": 599.5862450283126,
+   "duration_s": 20.002173331100494,
+   "n_reads": 6255,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 599.789,
+   "sm_clock_end_mhz": 2325,
+   "matmul_per_s": 2734.302872726427,
+   "counter_j_per_matmul": 0.2192830395670299,
+   "mode": "counter_1ms",
+   "rep": 1
+  }
+ ]
+}

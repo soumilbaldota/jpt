@@ -38,8 +38,10 @@ def main(argv=None):
                         d = json.loads(f.read_text())
                         e, res, vm = d["energy"], d["result"], d.get("vllm_metrics", {})
                         tvc = e.get("trace_vs_counter")
-                        msg = (f"{rid}: trace/counter {100 * (tvc or float('nan')):.2f}%  zeus/counter "
-                               f"{100 * (e.get('zeus_vs_counter') or float('nan')):.3f}%  conc {res['effective_concurrency']:.2f}  "
+                        nan = float("nan")
+                        zvc = e.get("zeus_vs_counter")
+                        msg = (f"{rid}: trace/counter {100 * (nan if tvc is None else tvc):.2f}%  zeus/counter "
+                               f"{100 * (nan if zvc is None else zvc):.3f}%  conc {res['effective_concurrency']:.2f}  "
                                f"{res['duration_s'] if 'duration_s' in res else e['duration_s']:.0f}s  J/out {res['j_per_output_token']:.4f}")
                         print(msg)
                         if tvc is None or tvc > tol:

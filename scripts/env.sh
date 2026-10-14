@@ -14,3 +14,4 @@ export VLLM_CACHE_ROOT="$_JPT_LOCAL/vllm" TRITON_CACHE_DIR="$_JPT_LOCAL/triton" 
        TORCHINDUCTOR_CACHE_DIR="$_JPT_LOCAL/inductor" XDG_CACHE_HOME="$_JPT_LOCAL/xdg" \
        FLASHINFER_WORKSPACE_BASE="$_JPT_LOCAL/flashinfer"
 export PYTHONUNBUFFERED=1
+export VLLM_USE_FLASHINFER_SAMPLER=0  # see harness/src/server.rs; also applies to lm-eval accuracy runs

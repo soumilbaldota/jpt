@@ -1,0 +1,167 @@
+{
+ "gpu": {
+  "nvml_index": 0,
+  "name": "NVIDIA RTX A6000",
+  "uuid": "GPU-0d79d040-4919-325d-ced4-45d4b94a5595",
+  "driver": "575.57.08",
+  "memory_total_gb": 51.52702464,
+  "power_limit_w": 300.0,
+  "power_default_limit_w": 300.0,
+  "max_sm_clock_mhz": 2100,
+  "max_mem_clock_mhz": 8001,
+  "persistence_mode": 1,
+  "cuda_driver_version": 12090,
+  "vbios": "94.02.5C.00.02",
+  "compute_capability": [
+   8,
+   6
+  ]
+ },
+ "seconds": 20,
+ "rows": [
+  {
+   "counter_w": 298.96528007949405,
+   "duration_s": 20.0031053720013,
+   "n_reads": 0,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 299.919,
+   "sm_clock_end_mhz": 1605,
+   "matmul_per_s": 827.9714420333016,
+   "counter_j_per_matmul": 0.36108163265306126,
+   "mode": "edges_only",
+   "rep": 0
+  },
+  {
+   "counter_w": 298.886189835008,
+   "duration_s": 20.002325980000023,
+   "n_reads": 200,
+   "power_usage_mean_w": 299.10445,
+   "power_usage_end_w": 299.25,
+   "sm_clock_end_mhz": 1605,
+   "matmul_per_s": 825.2540237822872,
+   "counter_j_per_matmul": 0.36217477433815953,
+   "mode": "power_100ms",
+   "rep": 0
+  },
+  {
+   "counter_w": 295.6022146838653,
+   "duration_s": 20.00419383299959,
+   "n_reads": 20,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 299.075,
+   "sm_clock_end_mhz": 1575,
+   "matmul_per_s": 817.2786234969459,
+   "counter_j_per_matmul": 0.36169086794299343,
+   "mode": "counter_1000ms",
+   "rep": 0
+  },
+  {
+   "counter_w": 266.0599422670232,
+   "duration_s": 20.002240678000817,
+   "n_reads": 195,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 299.31,
+   "sm_clock_end_mhz": 1575,
+   "matmul_per_s": 810.8091618874049,
+   "counter_j_per_matmul": 0.32814126279442596,
+   "mode": "counter_100ms",
+   "rep": 0
+  },
+  {
+   "counter_w": 104.888861340878,
+   "duration_s": 20.003029618001165,
+   "n_reads": 1478,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 299.423,
+   "sm_clock_end_mhz": 1575,
+   "matmul_per_s": 806.6778037202355,
+   "counter_j_per_matmul": 0.13002571888943976,
+   "mode": "counter_10ms",
+   "rep": 0
+  },
+  {
+   "counter_w": 30.905155599148724,
+   "duration_s": 20.002358442001423,
+   "n_reads": 5115,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 299.396,
+   "sm_clock_end_mhz": 1560,
+   "matmul_per_s": 803.1052961369013,
+   "counter_j_per_matmul": 0.038482071713147416,
+   "mode": "counter_1ms",
+   "rep": 0
+  },
+  {
+   "counter_w": 299.0617576466334,
+   "duration_s": 20.002152889999707,
+   "n_reads": 0,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 299.199,
+   "sm_clock_end_mhz": 1560,
+   "matmul_per_s": 802.1136568764741,
+   "counter_j_per_matmul": 0.3728421216654201,
+   "mode": "edges_only",
+   "rep": 1
+  },
+  {
+   "counter_w": 298.82023171121097,
+   "duration_s": 20.0073835889998,
+   "n_reads": 200,
+   "power_usage_mean_w": 299.226835,
+   "power_usage_end_w": 299.373,
+   "sm_clock_end_mhz": 1560,
+   "matmul_per_s": 801.6040642524495,
+   "counter_j_per_matmul": 0.37277784012969195,
+   "mode": "power_100ms",
+   "rep": 1
+  },
+  {
+   "counter_w": 295.7867652749478,
+   "duration_s": 20.006050624000636,
+   "n_reads": 20,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 299.569,
+   "sm_clock_end_mhz": 1560,
+   "matmul_per_s": 800.9576853102884,
+   "counter_j_per_matmul": 0.3692913754368447,
+   "mode": "counter_1000ms",
+   "rep": 1
+  },
+  {
+   "counter_w": 266.3493824552384,
+   "duration_s": 20.003076225999394,
+   "n_reads": 195,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 299.634,
+   "sm_clock_end_mhz": 1560,
+   "matmul_per_s": 801.3267468913601,
+   "counter_j_per_matmul": 0.33238548880154717,
+   "mode": "counter_100ms",
+   "rep": 1
+  },
+  {
+   "counter_w": 104.86201693445075,
+   "duration_s": 20.002171055999497,
+   "n_reads": 1500,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 299.482,
+   "sm_clock_end_mhz": 1560,
+   "matmul_per_s": 800.3131237695582,
+   "counter_j_per_matmul": 0.1310262368815592,
+   "mode": "counter_10ms",
+   "rep": 1
+  },
+  {
+   "counter_w": 28.9997009992683,
+   "duration_s": 20.004275216997485,
+   "n_reads": 5213,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 299.248,
+   "sm_clock_end_mhz": 1560,
+   "matmul_per_s": 800.2789316954244,
+   "counter_j_per_matmul": 0.036236991692173155,
+   "mode": "counter_1ms",
+   "rep": 1
+  }
+ ]
+}

@@ -1,0 +1,143 @@
+{
+ "gpu": {
+  "nvml_index": 0,
+  "name": "NVIDIA RTX A6000",
+  "uuid": "GPU-1f12d6da-ef21-aebc-7b9b-4aeaac467f83",
+  "driver": "575.57.08",
+  "memory_total_gb": 51.52702464,
+  "power_limit_w": 300.0,
+  "power_default_limit_w": 300.0,
+  "max_sm_clock_mhz": 2100,
+  "max_mem_clock_mhz": 8001,
+  "persistence_mode": 1,
+  "cuda_driver_version": 12090,
+  "vbios": "94.02.5C.00.02",
+  "compute_capability": [
+   8,
+   6
+  ],
+  "zeus": false,
+  "zeus_error": null
+ },
+ "matmul_ms": 1.177480620026472,
+ "idle": {
+  "duration_s": 30.007143220002035,
+  "energy_j": 1517.1680000000633,
+  "energy_source": "nvml_counter",
+  "zeus_j": NaN,
+  "counter_j": 1517.1680000000633,
+  "trace_j": 1606.7214552133796,
+  "trace_vs_counter": 0.05902672295573894,
+  "trace_instant_j": 1578.402194719059,
+  "trace_instant_vs_counter": 0.04036085306241177,
+  "zeus_vs_counter": NaN,
+  "mean_power_w": 50.560227905626014,
+  "max_power_w": 85.494,
+  "mean_sm_clock_mhz": 849.0,
+  "mean_temp_c": 46.93333333333333,
+  "max_temp_c": 51,
+  "peak_mem_used_gb": 1.052377088,
+  "mean_util_gpu": 0.0,
+  "n_trace_samples": 300
+ },
+ "steady": {
+  "duration_s": 30.009586997999577,
+  "energy_j": 8946.331000000006,
+  "energy_source": "nvml_counter",
+  "zeus_j": NaN,
+  "counter_j": 8946.331000000006,
+  "trace_j": 8663.07506186033,
+  "trace_vs_counter": 0.031661687695176355,
+  "trace_instant_j": 8849.507801499973,
+  "trace_instant_vs_counter": 0.01082267115983445,
+  "zeus_vs_counter": NaN,
+  "mean_power_w": 298.1157654917531,
+  "max_power_w": 299.964,
+  "mean_sm_clock_mhz": 1547.75,
+  "mean_temp_c": 59.46666666666667,
+  "max_temp_c": 65,
+  "peak_mem_used_gb": 1.052377088,
+  "mean_util_gpu": 95.7,
+  "n_trace_samples": 300,
+  "n_matmul": 24130,
+  "j_per_matmul": 0.3707555325321179
+ },
+ "update_period_s": {
+  "power_usage": 0.4999310279999918,
+  "energy_counter": 0.0999534449983912,
+  "power_instant": 0.49998326700006146
+ },
+ "step": {
+  "rise_10_s": 0.00035954399936599657,
+  "rise_90_s": 1.0054888869999559,
+  "fall_90_s": 0.5054153780001798,
+  "fall_10_s": NaN
+ },
+ "square_wave": [
+  {
+   "period_s": 0.01,
+   "counter_w": 280.39353900425397,
+   "trace_w": 271.2085457956698,
+   "trace_vs_counter": 0.032757506614461494,
+   "trace_instant_vs_counter": 0.01109884792084708,
+   "counter_vs_naive_expected": 0.6083329183187844
+  },
+  {
+   "period_s": 0.025,
+   "counter_w": 270.088216826516,
+   "trace_w": 262.0785036136012,
+   "trace_vs_counter": 0.029655915045192698,
+   "trace_instant_vs_counter": 0.010844760205051956,
+   "counter_vs_naive_expected": 0.5492217528076376
+  },
+  {
+   "period_s": 0.05,
+   "counter_w": 247.0000896208667,
+   "trace_w": 239.00168319980025,
+   "trace_vs_counter": 0.03238220048156101,
+   "trace_instant_vs_counter": 0.016137545669191285,
+   "counter_vs_naive_expected": 0.4167886192231514
+  },
+  {
+   "period_s": 0.1,
+   "counter_w": 233.35541954251832,
+   "trace_w": 227.5465836548956,
+   "trace_vs_counter": 0.024892654728185144,
+   "trace_instant_vs_counter": 0.005718010419177464,
+   "counter_vs_naive_expected": 0.33852300681089786
+  },
+  {
+   "period_s": 0.2,
+   "counter_w": 218.34905835186078,
+   "trace_w": 212.429941496073,
+   "trace_vs_counter": 0.027108506445900783,
+   "trace_instant_vs_counter": 0.008046686943747387,
+   "counter_vs_naive_expected": 0.2524467556503822
+  },
+  {
+   "period_s": 0.5,
+   "counter_w": 201.75857338109526,
+   "trace_w": 210.82575719938626,
+   "trace_vs_counter": 0.044940760961688045,
+   "trace_instant_vs_counter": 0.4706566582751322,
+   "counter_vs_naive_expected": 0.15728399546655925
+  },
+  {
+   "period_s": 1.0,
+   "counter_w": 206.00224792706166,
+   "trace_w": 202.23444403797964,
+   "trace_vs_counter": 0.018290110554599708,
+   "trace_instant_vs_counter": 0.056074731311414036,
+   "counter_vs_naive_expected": 0.18162564574547574
+  },
+  {
+   "period_s": 2.0,
+   "counter_w": 201.83891947862165,
+   "trace_w": 202.82663800328135,
+   "trace_vs_counter": 0.004893597960250295,
+   "trace_instant_vs_counter": 0.06279918971315909,
+   "counter_vs_naive_expected": 0.15774485941502628
+  }
+ ],
+ "naive_expected_w": 174.33799669868955
+}
