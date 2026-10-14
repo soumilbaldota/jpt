@@ -45,6 +45,8 @@ def fmt(x, digits=3) -> str:
         return f"{x:,.0f}"
     if digits == 3 and 1 <= abs(x) < 10:
         return f"{x:.2f}"  # keep trailing zeros: 1.00, 2.90
+    if digits == 3 and 0.1 <= abs(x) < 1:
+        return f"{x:.3f}"  # 0.900, not 0.9
     return f"{x:.{digits}g}"
 
 
@@ -259,9 +261,12 @@ def main(argv=None):
         M["PrefillShareMaxPct"] = fmt(100 * split.prefill_share.max(), 3)
         M["PrefillShareBOneMaxPct"] = fmt(100 * split[split.batch == 1].prefill_share.max(), 2)
         pre = split.pivot_table(index=["gpu", "model", "batch"], columns="precision", values="prefill_j_per_request")
-        if "int4" in pre and "bf16" in pre:
-            r = (pre["bf16"] / pre["int4"]).dropna()
-            M["PrefillIntFourGainMedian"] = fmt(r.median(), 3)
+        # prefill energy per prompt relative to BF16 (< 1: the low-bit variant is cheaper), median per GPU
+        for p_ in ["fp8", "int4"]:
+            if p_ in pre and "bf16" in pre:
+                r = (pre[p_] / pre["bf16"]).dropna().reset_index()
+                for g, v in r.groupby("gpu")[0]:
+                    M[macro_name("Prefill", p_, "Ratio", g)] = fmt(v.median(), 3)
     me = _read(an, "main_effects.csv")
     rep = (an / "report.md").read_text() if (an / "report.md").exists() else ""
     mm = re.search(r"main-effects log-linear fit \(R² = ([0-9.]+)\)", rep)
@@ -335,20 +340,34 @@ def main(argv=None):
               "batch (< 1: the other GPU uses less energy per token).", "tab:gpu")
     if not dec.empty:
         gpus = [g for g in [ANCHOR_GPU, "l40s", "l40", "h100", "rtxpro6000"] if g in set(dec.gpu)]
-        rows = []
+        models = sorted(dec.model.unique())
         d = dec[dec.precision.isin(GRID_PRECISIONS)]
-        for m in sorted(d.model.unique()):
-            for p in GRID_PRECISIONS:
-                for b in sorted(set(d[(d.model == m) & (d.precision == p)].batch)):
-                    r = [MODEL_LABEL.get(m, m).split("-")[0], PREC_LABEL[p], str(b)]
+
+        def fj(x):  # J/token with a fixed number of decimals
+            return "--" if pd.isna(x) else (f"{x:.3f}" if x < 1 else f"{x:.2f}")
+
+        rows = []
+        for p_ in GRID_PRECISIONS:
+            for b in GRID_BATCHES:
+                r = [PREC_LABEL[p_] if b == GRID_BATCHES[0] else "", str(b)]
+                for m in models:
                     for g in gpus:
-                        c = d[(d.model == m) & (d.precision == p) & (d.batch == b) & (d.gpu == g)]
-                        r.append(fmt(c.j_per_output_token_mean.iloc[0], 3) if len(c) else "--")
-                    rows.append(r)
-        table(PAPER / "tables" / "j_per_token.tex", ["Model", "Prec.", "Batch", *[esc(GPU_LABEL.get(g, g)) for g in gpus]],
-              rows, "llr" + "r" * len(gpus), "GPU energy per output token (J), mean of valid repetitions; 1,024-token "
-              "prompts and outputs; includes prefill and idle power. Batches not in \\{1,4,16,28,64\\} are capacity points.",
-              "tab:jpt", wide=True)
+                        c = d[(d.model == m) & (d.precision == p_) & (d.batch == b) & (d.gpu == g)]
+                        r.append(fj(c.j_per_output_token_mean.iloc[0]) if len(c) else "--")
+                rows.append(r)
+            if p_ != GRID_PRECISIONS[-1]:
+                rows.append([r"\addlinespace"])
+        head1 = " & ".join(["", ""] + [rf"\multicolumn{{{len(gpus)}}}{{c}}{{{MODEL_LABEL.get(m, m)}}}" for m in models])
+        cm = "".join(rf"\cmidrule(lr){{{3 + k * len(gpus)}-{2 + (k + 1) * len(gpus)}}}" for k in range(len(models)))
+        header = ["Prec.", "Batch", *[esc(GPU_LABEL.get(g, g)) for _ in models for g in gpus]]
+        body = [" & ".join(r) + r" \\" if r != [r"\addlinespace"] else r"\addlinespace" for r in rows]
+        lines = [r"\begin{table*}[t]\centering\small",
+                 r"\caption{GPU energy per output token (J), mean of valid repetitions, decode runs with 1{,}024-token "
+                 r"prompts and outputs (includes prefill and idle power).}\label{tab:jpt}",
+                 r"\fitto{\textwidth}{%", rf"\begin{{tabular}}{{lr{'r' * len(gpus) * len(models)}}}", r"\toprule",
+                 head1 + r" \\", cm, " & ".join(header) + r" \\", r"\midrule", *body, r"\bottomrule", r"\end{tabular}",
+                 "}", r"\end{table*}"]
+        (PAPER / "tables" / "j_per_token.tex").write_text("\n".join(lines) + "\n")
     if not sh.empty:
         s = sh.copy()
         s["target"] = s.target.astype(str)

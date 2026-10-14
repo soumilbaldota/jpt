@@ -320,10 +320,11 @@ def plot_vs_batch(summary: pd.DataFrame, metric: str, ylabel: str, path: Path, l
     import matplotlib.pyplot as plt
     import matplotlib.ticker  # noqa: F401
 
-    d = summary[summary.phase == "decode"]
+    d = summary[(summary.phase == "decode") & summary.precision.isin(GRID_PRECISIONS) & summary.batch.isin(GRID_BATCHES)]
     if d.empty:
         return
-    models, gpus = sorted(d.model.unique()), sorted(d.gpu.unique())
+    models = sorted(d.model.unique())
+    gpus = sorted(d.gpu.unique(), key=lambda g: (g != ANCHOR_GPU, g))
     fig, axes = plt.subplots(len(models), len(gpus), figsize=(3.6 * len(gpus), 2.8 * len(models)),
                              sharex=True, sharey=True, squeeze=False, facecolor="#fcfcfb")
     for i, m in enumerate(models):
@@ -369,32 +370,39 @@ def plot_vs_batch(summary: pd.DataFrame, metric: str, ylabel: str, path: Path, l
 
 
 def plot_tradeoff(summary: pd.DataFrame, path: Path):
+    """J/token vs TPOT, one panel per GPU; colour = precision, marker/line style = model."""
     import matplotlib
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+    import matplotlib.ticker as mt
 
-    d = summary[summary.phase == "decode"]
+    d = summary[(summary.phase == "decode") & summary.precision.isin(GRID_PRECISIONS) & summary.batch.isin(GRID_BATCHES)]
     if d.empty or "tpot_mean_s_mean" not in d:
         return
-    gpus = sorted(d.gpu.unique())
-    fig, axes = plt.subplots(1, len(gpus), figsize=(3.8 * len(gpus), 3), sharey=True, squeeze=False,
+    gpus = sorted(d.gpu.unique(), key=lambda g: (g != ANCHOR_GPU, g))
+    fig, axes = plt.subplots(1, len(gpus), figsize=(3.4 * len(gpus), 2.9), sharey=True, squeeze=False,
                              facecolor="#fcfcfb")
+    styles = {m: (mk, ls) for m, mk, ls in zip(sorted(d.model.unique()), ["o", "s"], ["-", "--"])}
     for j, g in enumerate(gpus):
         ax = axes[0][j]
         _style(ax)
         for (prec, model), sub in d[d.gpu == g].groupby(["precision", "model"]):
             sub = sub.sort_values("batch")
+            mk, ls = styles[model]
             ax.plot(sub.tpot_mean_s_mean * 1e3, sub.j_per_output_token_mean, color=PREC_COLORS.get(prec, INK2),
-                    lw=2, marker="o" if "granite" in model else "s", ms=4, label=f"{prec} · {model}")
+                    lw=1.8, ls=ls, marker=mk, ms=4, label=f"{prec} · {model}")
         ax.set_yscale("log")
+        ax.yaxis.set_major_locator(mt.LogLocator(subs=(1.0, 2.0, 5.0)))
+        ax.yaxis.set_major_formatter(mt.FuncFormatter(lambda v, _: f"{v:g}"))
+        ax.yaxis.set_minor_formatter(mt.NullFormatter())
         ax.set_xlabel("time per output token (ms)", fontsize=8, color=INK2)
-        ax.set_title(g, fontsize=9, color=INK)
+        ax.set_title(GPU_LABEL.get(g, g), fontsize=9, color=INK)
     axes[0][0].set_ylabel("J per output token", fontsize=8, color=INK2)
     h, l = axes[0][0].get_legend_handles_labels()
-    fig.legend(h, l, loc="upper center", ncol=3, frameon=False, fontsize=7)
-    fig.tight_layout(rect=(0, 0, 1, 0.85))
-    fig.savefig(path, dpi=180)
+    fig.legend(h, l, loc="upper center", ncol=6, frameon=False, fontsize=7.5)
+    fig.tight_layout(rect=(0, 0, 1, 0.88))
+    fig.savefig(path, dpi=200)
     plt.close(fig)
 
 

@@ -289,6 +289,9 @@ llama-3-8b,bf16,l40s,arc_challenge,acc_norm,none,0.5870307167235495,0.0143883449
 llama-3-8b,bf16,l40s,gsm8k,sample_len,,1319.0,1319.0
 llama-3-8b,bf16,l40s,gsm8k,exact_match,strict-match,0.4783927217589083,0.013759618667051764
 llama-3-8b,bf16,l40s,gsm8k,exact_match,flexible-extract,0.4852160727824109,0.0137664630507876
+llama-3-8b,bf16,l40s,hellaswag,sample_len,,10042.0,10042.0
+llama-3-8b,bf16,l40s,hellaswag,acc,none,0.620991834295957,0.004841486716855584
+llama-3-8b,bf16,l40s,hellaswag,acc_norm,none,0.8191595299741088,0.0038409935166271803
 llama-3-8b,fp8,a6000,arc_challenge,sample_len,,1172.0,1172.0
 llama-3-8b,fp8,a6000,arc_challenge,acc,none,0.5520477815699659,0.014532011498211617
 llama-3-8b,fp8,a6000,arc_challenge,acc_norm,none,0.5955631399317406,0.014342036483436283

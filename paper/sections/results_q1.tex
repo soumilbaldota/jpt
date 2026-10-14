@@ -10,12 +10,12 @@ factor with the other two fixed.
 
 \IfFileExists{tables/j_per_token.tex}{\input{tables/j_per_token}}{}
 
-\begin{figure}[t]\centering
-\IfFileExists{figures/j_per_token_vs_batch.png}{\includegraphics[width=\linewidth]{figures/j_per_token_vs_batch.png}}{}
+\begin{figure*}[t]\centering
+\IfFileExists{figures/j_per_token_vs_batch.png}{\includegraphics[width=0.85\textwidth]{figures/j_per_token_vs_batch.png}}{}
 \caption{GPU energy per output token vs.\ concurrent requests (log--log), per model and GPU.
 Error bars (mostly smaller than the markers) are $\pm$1 s.d.\ over three repetitions.}
 \label{fig:jpt}
-\end{figure}
+\end{figure*}
 
 \IfFileExists{tables/factor_ratios.tex}{\input{tables/factor_ratios}}{}
 
@@ -39,11 +39,18 @@ Relative to BF16, INT4 weights with an 8-bit KV cache cut \Jt{} by
 at batch~64. FP8 cuts it by \FpEightGainBOneMedian$\times$ and \FpEightGainBSixFourMedian$\times$.
 Two mechanisms shrink the gain at large batch. First, once the weight read is amortized over
 many tokens, shrinking it saves less, while KV-cache traffic and activation compute grow with
-the batch. Second, prefill is compute-bound and gains nothing from low-bit weights: W4A16
-dequantizes to 16 bits for the matrix multiplies, so prefill energy per prompt with INT4 is
-\PrefillIntFourGainMedian$\times$ that of BF16 (median). Prefill's share of a request's energy
-grows from at most \PrefillShareBOneMaxPct\% at batch~1 to up to \PrefillShareMaxPct\% at
-batch~64, diluting the decode savings.
+the batch. Second, prefill gains less from low-bit weights than decode, and on the A6000 nothing
+at all. Its weight-only kernels dequantize to 16 bits for the matrix multiplies, so prefill
+energy per prompt relative to BF16 is \PrefillFpEightRatioASixZeroZeroZero$\times$ with FP8 and
+\PrefillIntFourRatioASixZeroZeroZero$\times$ with INT4 (medians). On the Ada cards, FP8 runs
+prefill on FP8 tensor cores (\PrefillFpEightRatioLFourZeros$\times$ on the L40S,
+\PrefillFpEightRatioLFourZero$\times$ on the L40), and INT4 also lowers it
+(\PrefillIntFourRatioLFourZeros$\times$ and \PrefillIntFourRatioLFourZero$\times$). Prefill's share
+of a request's energy grows from at most \PrefillShareBOneMaxPct\% at batch~1 to up to
+\PrefillShareMaxPct\% at batch~64, so this dilutes the precision gain most at large batch.
+Low precision also costs no latency here. In every panel of Fig.~\ref{fig:tradeoff} the INT4
+curves lie below and to the left of FP8 and BF16, so on these GPUs INT4 is never worse on either
+energy or time per token at any batch size.
 
 \input{sections/results_gpu}
 
@@ -61,11 +68,11 @@ hardware for \ShapTopGpuSharePct\%. Over all fully measured targets, the median 
 
 \IfFileExists{tables/shapley.tex}{\input{tables/shapley}}{}
 
-\begin{figure}[t]\centering
-\IfFileExists{figures/energy_latency_tradeoff.png}{\includegraphics[width=\linewidth]{figures/energy_latency_tradeoff.png}}{}
+\begin{figure*}[t]\centering
+\IfFileExists{figures/energy_latency_tradeoff.png}{\includegraphics[width=0.9\textwidth]{figures/energy_latency_tradeoff.png}}{}
 \caption{Energy per token vs.\ time per output token. Each line is one (precision, model) on
 one GPU; points are batch sizes 1--64 (left to right: larger batches have higher TPOT and lower
 \Jt{}).}\label{fig:tradeoff}
-\end{figure}
+\end{figure*}
 
 \input{sections/results_extra}
