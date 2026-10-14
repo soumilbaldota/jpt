@@ -1,5 +1,6 @@
 \begin{table}[t]\centering\small
 \caption{J/token on each GPU divided by J/token on the RTX A6000 at the same model, precision and batch (< 1: the other GPU uses less energy per token).}\label{tab:gpu}
+\fitto{\columnwidth}{%
 \begin{tabular}{llrrl}
 \toprule
 GPU & Precision & Cells & Median & Range \\
@@ -11,4 +12,5 @@ L40S & FP8 & 10 & 0.843 & 0.801--0.881 \\
 L40S & INT4 & 1 & 0.8 & 0.8--0.8 \\
 \bottomrule
 \end{tabular}
+}
 \end{table}

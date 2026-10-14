@@ -1,5 +1,6 @@
 \begin{table*}[t]\centering\small
 \caption{NVML sensor characterisation: update periods of the power reading ($\Delta t_P$) and energy counter ($\Delta t_E$), step response, and counter-vs-trace disagreement at steady and square-wave load.}\label{tab:sensor}
+\fitto{\textwidth}{%
 \begin{tabular}{lrrrrrrr}
 \toprule
 GPU & $\Delta t_P$ (ms) & $\Delta t_E$ (ms) & Rise 90\% (ms) & Idle (W) & Load (W) & Steady diff (\%) & Square worst (\%) \\
@@ -9,4 +10,5 @@ L40 & 102 & 99.9 & 1,085 & 84.8 & 300 & 1.7 & 10 \\
 L40S & 100 & 100 & 1,088 & 81.5 & 348 & 1.6 & 10 \\
 \bottomrule
 \end{tabular}
+}
 \end{table*}
