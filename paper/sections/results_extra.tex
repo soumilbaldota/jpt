@@ -41,5 +41,5 @@ use different boards. Per-job fingerprints show that boards of one type differ b
 which bounds the board contribution to any within-type comparison. One A6000 group (Granite
 INT4) was split across two boards and two builds of the same FlashInfer version (node-compiled
 vs.\ the official prebuilt cache). Across the \KernelBuildNCells{} cells measured with both, the
-means differ by at most \KernelBuildMaxDevPct\%. That matches the 2.2\% difference between the
+means differ by at most \KernelBuildMaxDevPct\%. That matches the \SplitBoardDiffPct\% difference between the
 two boards' fingerprints, with prefill (compute-bound) showing the largest gap.

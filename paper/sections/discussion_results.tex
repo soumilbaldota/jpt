@@ -20,7 +20,7 @@ the papers emphasize.
 \paragraph{Practical notes on GPU energy measurement.}
 Three issues came up that generic tooling would not have flagged. First, NVML's energy counter on
 the RTX A6000 under-reports when it is read often. Had we kept reading it in our 100\,ms trace,
-every A6000 number would have been 11--15\% too low (controlled test and pilot run). It must be read only at the window edges,
+every A6000 number would have been \CounterPollAbsOneZeroZeroms--\PilotSteadyDiffPct\% too low (controlled test and pilot run). It must be read only at the window edges,
 with any trace taken from the power fields. Second, closed-loop load must be sized from a full
 wave, not from the first completion. Otherwise compute-bound prefill runs over-run B-fold (the
 results stay valid but cost B times the GPU time). Third, a per-job board fingerprint (a fixed
