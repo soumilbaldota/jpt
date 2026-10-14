@@ -18,6 +18,10 @@ case "${1:?serve|quant}" in
     # PyPI torchcodec 0.17.0 is built for CUDA 13 (needs libnvrtc.so.13) and vLLM imports it at
     # startup; the CPU build has the same ABI for torch 2.13 and is enough (no audio here).
     uv pip install --python .venv/bin/python "torchcodec==0.17.0+cpu" --index-url https://download.pytorch.org/whl/cpu --no-deps
+    # FlashInfer kernels: Ada/Hopper/Blackwell nodes have no nvcc, so FlashInfer cannot JIT-compile
+    # (INT4 with an FP8 KV cache uses the FlashInfer attention backend). Official AOT cache, same version.
+    uv pip install --python .venv/bin/python --no-deps "flashinfer-jit-cache==0.6.18.post1+cu129" \
+      --index-url https://flashinfer.ai/whl/cu129/
     uv pip freeze --python .venv/bin/python > envs/requirements-serve.lock.txt ;;
   quant)
     [ -d .venv-quant ] || uv venv --python 3.12 .venv-quant
