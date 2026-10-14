@@ -406,6 +406,13 @@ def main(argv=None):
             M[k + "OursMax"] = fmt(g.our_j_per_token.max(), 3)
             M[k + "RatioMin"] = fmt(g.ratio_ours_over_published.min(), 3)
             M[k + "RatioMax"] = fmt(g.ratio_ours_over_published.max(), 3)
+        rated = dq[dq.boundary.astype(str).str.contains("rated")]
+        if len(rated):  # best-GPU ratio (ours / published) over the rated-TDP rows
+            best = rated.groupby("id").ratio_ours_over_published.min()
+            M["QTwoRatedRatioMin"] = fmt(best.min(), 3)
+            M["QTwoRatedRatioMax"] = fmt(best.max(), 3)
+            M["QTwoRatedN"] = str(len(best))
+            M["QTwoRatedAllAbove"] = "all" if (best > 1).all() else "not all"
         lr = dq.groupby("id").log10_ratio.apply(lambda x: x.abs().min())
         M["QTwoMaxOrders"] = fmt(lr.max(), 2)
         M["QTwoNRows"] = str(dq.id.nunique())
