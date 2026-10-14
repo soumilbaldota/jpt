@@ -1,40 +1,29 @@
 \begin{table*}[t]\centering\small
-\caption{GPU energy per output token (J), mean of valid repetitions; 1,024-token prompts and outputs; includes prefill and idle power. Batches not in \{1,4,16,28,64\} are capacity points.}\label{tab:jpt}
+\caption{GPU energy per output token (J), mean of valid repetitions, decode runs with 1{,}024-token prompts and outputs (includes prefill and idle power).}\label{tab:jpt}
 \fitto{\textwidth}{%
-\begin{tabular}{llrrrr}
+\begin{tabular}{lrrrrrrr}
 \toprule
-Model & Prec. & Batch & RTX A6000 & L40S & L40 \\
+ &  & \multicolumn{3}{c}{Granite-3.3-8B} & \multicolumn{3}{c}{Llama-3-8B} \\
+\cmidrule(lr){3-5}\cmidrule(lr){6-8}
+Prec. & Batch & RTX A6000 & L40S & L40 & RTX A6000 & L40S & L40 \\
 \midrule
-Granite & BF16 & 1 & 7.64 & 6.32 & 6.47 \\
-Granite & BF16 & 4 & 2.03 & 1.63 & 1.68 \\
-Granite & BF16 & 16 & 0.639 & 0.53 & 0.561 \\
-Granite & BF16 & 28 & 0.441 & 0.391 & 0.422 \\
-Granite & BF16 & 64 & 0.293 & 0.267 & 0.283 \\
-Granite & FP8 & 1 & 4.29 & 3.52 & 3.58 \\
-Granite & FP8 & 4 & 1.21 & 1.00 & 1.01 \\
-Granite & FP8 & 16 & 0.43 & 0.344 & 0.356 \\
-Granite & FP8 & 28 & 0.32 & 0.262 & 0.273 \\
-Granite & FP8 & 64 & 0.238 & 0.194 & 0.206 \\
-Granite & INT4 & 1 & 2.66 & 2.14 & 2.07 \\
-Granite & INT4 & 4 & 0.753 & 0.616 & 0.601 \\
-Granite & INT4 & 16 & 0.275 & 0.238 & 0.241 \\
-Granite & INT4 & 28 & 0.216 & 0.192 & 0.19 \\
-Granite & INT4 & 64 & 0.172 & 0.144 & 0.146 \\
-Llama & BF16 & 1 & 6.95 & 6.19 & 5.95 \\
-Llama & BF16 & 4 & 1.88 & 1.58 & 1.55 \\
-Llama & BF16 & 16 & 0.582 & 0.507 & 0.509 \\
-Llama & BF16 & 28 & 0.387 & 0.366 & 0.379 \\
-Llama & BF16 & 64 & 0.251 & 0.235 & 0.246 \\
-Llama & FP8 & 1 & 3.99 & 3.52 & 3.51 \\
-Llama & FP8 & 4 & 1.11 & 0.974 & 0.978 \\
-Llama & FP8 & 16 & 0.38 & 0.327 & 0.334 \\
-Llama & FP8 & 28 & 0.279 & 0.243 & 0.249 \\
-Llama & FP8 & 64 & 0.202 & 0.175 & 0.183 \\
-Llama & INT4 & 1 & 2.61 & 2.06 & 2.12 \\
-Llama & INT4 & 4 & 0.725 & 0.57 & 0.595 \\
-Llama & INT4 & 16 & 0.254 & 0.215 & 0.227 \\
-Llama & INT4 & 28 & 0.196 & 0.168 & 0.172 \\
-Llama & INT4 & 64 & 0.154 & 0.125 & 0.129 \\
+BF16 & 1 & 7.64 & 6.32 & 6.47 & 6.95 & 6.19 & 5.95 \\
+ & 4 & 2.03 & 1.63 & 1.68 & 1.88 & 1.58 & 1.55 \\
+ & 16 & 0.639 & 0.530 & 0.561 & 0.582 & 0.507 & 0.509 \\
+ & 28 & 0.441 & 0.391 & 0.422 & 0.387 & 0.366 & 0.379 \\
+ & 64 & 0.293 & 0.267 & 0.283 & 0.251 & 0.235 & 0.246 \\
+\addlinespace
+FP8 & 1 & 4.29 & 3.52 & 3.58 & 3.99 & 3.52 & 3.51 \\
+ & 4 & 1.21 & 1.00 & 1.01 & 1.11 & 0.974 & 0.978 \\
+ & 16 & 0.430 & 0.344 & 0.356 & 0.380 & 0.327 & 0.334 \\
+ & 28 & 0.320 & 0.262 & 0.273 & 0.279 & 0.243 & 0.249 \\
+ & 64 & 0.238 & 0.194 & 0.206 & 0.202 & 0.175 & 0.183 \\
+\addlinespace
+INT4 & 1 & 2.66 & 2.14 & 2.07 & 2.61 & 2.06 & 2.12 \\
+ & 4 & 0.753 & 0.616 & 0.601 & 0.725 & 0.570 & 0.595 \\
+ & 16 & 0.275 & 0.238 & 0.241 & 0.254 & 0.215 & 0.227 \\
+ & 28 & 0.216 & 0.192 & 0.190 & 0.196 & 0.168 & 0.172 \\
+ & 64 & 0.172 & 0.144 & 0.146 & 0.154 & 0.125 & 0.129 \\
 \bottomrule
 \end{tabular}
 }
