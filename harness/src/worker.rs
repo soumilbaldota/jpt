@@ -129,6 +129,13 @@ pub async fn worker_main(cfg: &Config, o: &WorkerOpts) -> Result<i32> {
             let ok = run_py(&["-m", "jpt.sensor_check", "--fingerprint", "--out", &fp.display().to_string()],
                             &format!("fingerprint__{gpu}__{job}.log"), &o.out);
             log(&format!("board fingerprint {}", if ok { "done" } else { "FAILED" }));
+            if !ok {
+                // A matmul on this GPU failed (e.g. uncorrectable ECC error on ins058): do not let
+                // a GPU we cannot trust claim or measure anything.
+                log("aborting: GPU failed the fingerprint sanity check");
+                meter.close();
+                return Ok(2);
+            }
         }
     }
 

@@ -100,6 +100,7 @@ fn sel(cfg: &Config, c: &Common, force: bool) -> Sel {
 
 fn main() -> Result<()> {
     meter::now_s(); // fix the clock origin
+    unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) }; // `jpt status | head` exits quietly
     let cli = Cli::parse();
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     let code = match cli.cmd {
