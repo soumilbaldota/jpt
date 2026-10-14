@@ -2,7 +2,7 @@
 \label{sec:e5}
 Our INT4 setting changes two things at once: 4-bit weights and an 8-bit (FP8) KV cache. The
 ablation serves the same INT4 weights with a 16-bit KV cache (\AblationGpus). The two parts
-behave in opposite ways as batch grows. The weight effect (BF16 vs.\ INT4 weights, both with a
+behave in opposite ways as batch grows, monotonically on every GPU and model. The weight effect (BF16 vs.\ INT4 weights, both with a
 16-bit KV cache) shrinks from \WeightGainBOneMedian$\times$ at batch~1 to
 \WeightGainBSixFourMedian$\times$ at batch~64. The KV-cache effect (16-bit vs.\ 8-bit KV, both
 with INT4 weights) grows from \KvEightGainBOneMedian$\times$ (range

@@ -30,8 +30,11 @@ between. Zeus and the raw counter then agree within
 \IfFileExists{tables/sensor.tex}{\input{tables/sensor}}{}
 
 \paragraph{Boards.} Different groups may run on different physical boards of the same type.
-Per-job fingerprints (energy of a fixed $4096^3$ BF16 matmul at steady load) vary by
-\IfFileExists{generated.tex}{\BoardCvMaxPct}{--}\% (CV, worst GPU type) across boards, an order
-of magnitude below the smallest factor effect we report.
+Per-job fingerprints (energy of a fixed $4096^3$ BF16 matmul at steady load) vary across
+\NBoards{} boards by up to \BoardCvMaxPct\% (coefficient of variation, worst GPU type; range up
+to \BoardRangeMaxPct\%). That is far below the batching and precision effects and below the
+median GPU effect, but comparable to the smallest GPU differences we measure
+(\GpuAllMin$\times$). GPU differences of a few percent are therefore within board-to-board
+variation.
 
 \input{sections/results_q1}
