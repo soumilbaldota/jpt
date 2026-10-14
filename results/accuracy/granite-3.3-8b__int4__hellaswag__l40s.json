@@ -1,0 +1,44 @@
+{
+ "model": "granite-3.3-8b",
+ "precision": "int4",
+ "task": "hellaswag",
+ "gpu": "l40s",
+ "num_fewshot": 10,
+ "results": {
+  "hellaswag": {
+   "name": "hellaswag",
+   "alias": "hellaswag",
+   "sample_len": 10042,
+   "acc,none": 0.6607249551882095,
+   "acc_stderr,none": 0.004724956665880394,
+   "acc_norm,none": 0.8376817367058355,
+   "acc_norm_stderr,none": 0.003679889125399653
+  }
+ },
+ "config": {
+  "model": "vllm",
+  "model_args": {
+   "pretrained": "/insomnia001/depts/edu/users/ssb2234/jpt/checkpoints/granite-3.3-8b-w4a16-gptq",
+   "dtype": "bfloat16",
+   "gpu_memory_utilization": 0.85,
+   "max_model_len": 4096,
+   "seed": 0,
+   "enable_prefix_caching": true,
+   "kv_cache_dtype": "fp8"
+  },
+  "batch_size": "auto",
+  "batch_sizes": [],
+  "device": "cuda:0",
+  "use_cache": null,
+  "limit": null,
+  "bootstrap_iters": 100000,
+  "gen_kwargs": {},
+  "random_seed": 0,
+  "numpy_seed": 0,
+  "torch_seed": 0,
+  "fewshot_seed": 0
+ },
+ "versions": {
+  "hellaswag": 1.0
+ }
+}

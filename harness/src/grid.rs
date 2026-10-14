@@ -75,6 +75,9 @@ pub fn provenance(meter: &Meter) -> Value {
         "versions": versions,
         "harness": {"git_commit": sh(&format!("git -C {r} rev-parse HEAD")),
                     "git_dirty": !sh(&format!("git -C {r} status --porcelain -- harness src py configs")).is_empty(),
+                    // which files were uncommitted, and the exact binary running this process
+                    "dirty_files": sh(&format!("git -C {r} status --porcelain -- harness src py configs")),
+                    "binary_sha256": sh(&format!("sha256sum /proc/{}/exe | cut -d' ' -f1", std::process::id())),
                     "crate_version": env!("CARGO_PKG_VERSION")},
         "host": {"hostname": sh("hostname"), "slurm_job_id": slurm_job_id(), "cpu": sh("lscpu | grep 'Model name' | head -1"),
                  "nvidia_smi": sh("nvidia-smi -q -d CLOCK,POWER,PERFORMANCE 2>/dev/null | tail -c 4000")},
