@@ -28,9 +28,10 @@ size (3B vs.\ 8B parameters). The rest comes from w4a4 compute with an INT4 KV c
 keeping weights and KV caches in on-chip SRAM, which is exactly the data movement our GPUs pay for.
 
 \emph{Rated-power GPU baselines.} The same paper's L4, L40S, A100 and H100 figures divide
-throughput by rated TDP for a 3B model. They are below our measured 8B values at large batch and
-mostly below them at batch~1 too, consistent with a smaller model. The TDP assumption works the
-other way, inflating them (by up to $4.1\times$ according to ML.ENERGY~\cite{chung2025mlenergy}).
+throughput by rated TDP for a 3B model. For \QTwoRatedAllAbove{} \QTwoRatedN{} of them, our
+measured 8B value on the best GPU is higher (\QTwoRatedRatioMin--\QTwoRatedRatioMax$\times$),
+consistent with a model of 2.7$\times$ fewer parameters. The TDP assumption works the other way,
+inflating them (by up to $4.1\times$ according to ML.ENERGY~\cite{chung2025mlenergy}).
 Our A6000 is the exception that confirms the caveat: it does run at its rated power in every
 decode cell.
 
