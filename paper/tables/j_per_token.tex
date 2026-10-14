@@ -1,5 +1,6 @@
 \begin{table*}[t]\centering\small
 \caption{GPU energy per output token (J), mean of valid repetitions; 1,024-token prompts and outputs; includes prefill and idle power. Batches not in \{1,4,16,28,64\} are capacity points.}\label{tab:jpt}
+\fitto{\textwidth}{%
 \begin{tabular}{llrrrr}
 \toprule
 Model & Prec. & Batch & RTX A6000 & L40S & L40 \\
@@ -31,4 +32,5 @@ Llama & FP8 & 28 & 0.279 & 0.243 & 0.249 \\
 Llama & FP8 & 64 & 0.202 & 0.175 & 0.183 \\
 \bottomrule
 \end{tabular}
+}
 \end{table*}

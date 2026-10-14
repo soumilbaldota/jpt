@@ -51,14 +51,14 @@ def esc(s: str) -> str:
 
 
 def table(path: Path, header: list[str], rows: list[list[str]], align: str, caption: str, label: str, wide=False,
-          fit=False):
-    """booktabs table; fit=True scales it to the column/text width."""
+          fit=True):
+    """booktabs table; fit=True shrinks it to the column/text width if (and only if) it is wider."""
     env = "table*" if wide else "table"
     width = r"\textwidth" if wide else r"\columnwidth"
     tab = [rf"\begin{{tabular}}{{{align}}}", r"\toprule", " & ".join(header) + r" \\", r"\midrule",
            *[" & ".join(r) + r" \\" for r in rows], r"\bottomrule", r"\end{tabular}"]
     if fit:
-        tab = [rf"\resizebox{{{width}}}{{!}}{{%"] + tab + ["}"]
+        tab = [rf"\fitto{{{width}}}{{%"] + tab + ["}"]
     lines = [rf"\begin{{{env}}}[t]\centering\small", rf"\caption{{{caption}}}\label{{{label}}}", *tab, rf"\end{{{env}}}"]
     path.write_text("\n".join(lines) + "\n")
 

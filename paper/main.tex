@@ -14,14 +14,16 @@
 \captionsetup{font=small,labelfont=bf}
 \setlength{\tabcolsep}{4pt}
 \newcommand{\Jt}{J/token}
+% \fitto{width}{content}: shrink content to width only if it is wider (tables).
+\newsavebox{\fitbox}
+\newcommand{\fitto}[2]{\sbox{\fitbox}{#2}\ifdim\wd\fitbox>#1\resizebox{#1}{!}{\usebox{\fitbox}}\else\usebox{\fitbox}\fi}
 % Numbers in the results come from paper/generated.tex (written by `python -m jpt.paper`
 % from results/analysis/*.csv); none is typed by hand.
 \IfFileExists{generated.tex}{\input{generated.tex}}{}
 
 \title{Separating Sources of Energy Efficiency in LLM Inference:\\Comparing Hardware, Precision, and Batching}
-\author{Soumil Baldota (ssb2234) \and Ansen Shia (as8008)\\
-\small Scaling LLMs: Systems, Optimization, and Emerging Paradigms, Fall 2026}
-\date{}
+\author{Soumil Baldota (ssb2234) \and Ansen Shia (as8008)}
+\date{\small Scaling LLMs: Systems, Optimization, and Emerging Paradigms, Fall 2026}
 
 \begin{document}
 \maketitle

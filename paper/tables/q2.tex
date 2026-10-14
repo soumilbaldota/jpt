@@ -1,5 +1,6 @@
 \begin{table*}[t]\centering\small
 \caption{Q2: published J/token next to our closest cell (same model where possible, closest precision and batch). Ratio = our best / published. Differences are listed in \texttt{published\_comparison.csv}, not corrected. Published values are not yet human-verified.}\label{tab:q2}
+\fitto{\textwidth}{%
 \begin{tabular}{llllrrr}
 \toprule
 System & Ref & Boundary & Published & RTX A6000 & Our best (GPU) & Ratio \\
@@ -21,4 +22,5 @@ NVIDIA A100 x8 & [11] & card & 12.3 & 6.91 & 5.9 (L40) & 0.48 \\
 NVIDIA A100 x16 & [11] & card & 39 & 6.91 & 5.9 (L40) & 0.15 \\
 \bottomrule
 \end{tabular}
+}
 \end{table*}
