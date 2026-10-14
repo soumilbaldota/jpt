@@ -198,12 +198,27 @@ def main(argv=None):
                         M[macro_name(p_, "Gain", "B", b, "Median")] = fmt(v.median(), 3)
                         M[macro_name(p_, "Gain", "B", b, "Min")] = fmt(v.min(), 3)
                         M[macro_name(p_, "Gain", "B", b, "Max")] = fmt(v.max(), 3)
+        # per-GPU precision gains (median over models) at batch 1 and 64
+        if "bf16" in piv:
+            for p_ in ["fp8", "int4"]:
+                if p_ not in piv:
+                    continue
+                r = (piv["bf16"] / piv[p_]).dropna().reset_index()
+                for (g, b), v in r.groupby(["gpu", "batch"])[0]:
+                    if b in (1, 64):
+                        M[macro_name(p_, "Gain", g, "B", b)] = fmt(v.median(), 3)
         bt = d0.pivot_table(index=["gpu", "model", "precision"], columns="batch", values="j_per_output_token_mean")
         if 1 in bt and 64 in bt:
             r = (bt[1] / bt[64]).dropna()
             M["BatchOneToSixtyFourMedian"] = fmt(r.median(), 3)
             M["BatchOneToSixtyFourMin"] = fmt(r.min(), 3)
             M["BatchOneToSixtyFourMax"] = fmt(r.max(), 3)
+    if not gva.empty:
+        for (g, p_), v in gva.groupby(["gpu", "precision"]).ratio_gpu_over_anchor:
+            M[macro_name("Gpu", g, p_, "Median")] = fmt(v.median(), 3)
+            M[macro_name("Gpu", g, p_, "Min")] = fmt(v.min(), 3)
+            M[macro_name("Gpu", g, p_, "Max")] = fmt(v.max(), 3)
+            M[macro_name("Gpu", g, p_, "SavePctMedian")] = fmt(100 * (1 - v.median()), 2)
     if not split.empty:
         M["PrefillShareMaxPct"] = fmt(100 * split.prefill_share.max(), 3)
         M["PrefillShareBOneMaxPct"] = fmt(100 * split[split.batch == 1].prefill_share.max(), 2)

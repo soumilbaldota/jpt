@@ -4,10 +4,12 @@
 \toprule
 Factor & Model & Cells & Median & Range & Usual best \\
 \midrule
-batch & Granite-3.3-8B & 3 & 18 & 15.4--26 & 64 \\
-batch & Llama-3-8B & 2 & 23.7 & 19.7--27.7 & 64 \\
-precision & Granite-3.3-8B & 5 & 2.33 & 1.7--2.89 & INT4 \\
-precision & Llama-3-8B & 5 & 1.53 & 1.24--1.74 & FP8 \\
+batch & Granite-3.3-8B & 7 & 18.1 & 15.4--26 & 64 \\
+batch & Llama-3-8B & 6 & 22.1 & 19--27.7 & 64 \\
+precision & Granite-3.3-8B & 15 & 1.66 & 1.38--2.89 & FP8 \\
+precision & Llama-3-8B & 15 & 1.53 & 1.24--1.76 & FP8 \\
+gpu & Granite-3.3-8B & 10 & 1.22 & 1.1--1.25 & L40S \\
+gpu & Llama-3-8B & 10 & 1.15 & 1.06--1.22 & L40S \\
 \bottomrule
 \end{tabular}
 \end{table}

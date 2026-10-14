@@ -1,0 +1,17 @@
+\begin{table}[t]\centering\small
+\caption{Shapley split of the J/token reduction from RTX A6000$\cdot$BF16$\cdot$batch 1 to the targets with the largest total reduction; the three factors multiply to the total.}\label{tab:shapley}
+\begin{tabular}{llrrrr}
+\toprule
+Model & Target (GPU, prec., batch) & Total & GPU & Prec. & Batch \\
+\midrule
+Llama & ('l40s', 'fp8', 64) & 39.6 & 1.13 & 1.51 & 23.3 \\
+Granite & ('l40s', 'fp8', 64) & 39.4 & 1.2 & 1.54 & 21.4 \\
+Llama & ('l40', 'fp8', 64) & 38 & 1.12 & 1.51 & 22.6 \\
+Granite & ('l40', 'fp8', 64) & 37.2 & 1.15 & 1.54 & 21 \\
+Granite & ('l40s', 'fp8', 28) & 29.2 & 1.2 & 1.61 & 15.1 \\
+Llama & ('l40s', 'fp8', 28) & 28.6 & 1.12 & 1.6 & 15.9 \\
+Granite & ('l40', 'fp8', 28) & 28 & 1.16 & 1.63 & 14.8 \\
+Llama & ('l40', 'fp8', 28) & 27.9 & 1.12 & 1.6 & 15.5 \\
+\bottomrule
+\end{tabular}
+\end{table}

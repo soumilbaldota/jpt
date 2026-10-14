@@ -1,0 +1,13 @@
+\begin{table}[t]\centering\small
+\caption{J/token on each GPU divided by J/token on the RTX A6000 at the same model, precision and batch (< 1: the other GPU uses less energy per token).}\label{tab:gpu}
+\begin{tabular}{llrrl}
+\toprule
+GPU & Precision & Cells & Median & Range \\
+\midrule
+L40 & BF16 & 10 & 0.876 & 0.822--0.982 \\
+L40 & FP8 & 10 & 0.867 & 0.828--0.904 \\
+L40S & BF16 & 10 & 0.878 & 0.805--0.947 \\
+L40S & FP8 & 10 & 0.843 & 0.801--0.881 \\
+\bottomrule
+\end{tabular}
+\end{table}
