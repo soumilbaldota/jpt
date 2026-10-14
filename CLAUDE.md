@@ -212,3 +212,17 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
   L40 13390850-51, H100 13390852-53; accuracy bf16 13390854/57, fp8 FP8-capable 13390855/58,
   int4 13390856/59. H100 counter test 13361064 still queued.
 * Next: monitor; analysis on partial data; paper results; final rerun of analysis + paper build.
+
+### 2026-10-13 23:30 — CP5: L40S/L40 measuring; paper pipeline ready
+* The sampler fix works on Ada: L40S granite bf16 b1 decode 6.38 J/tok (43 tok/s, 272 W), trace/counter 0.00%.
+  vLLM startup on Ada nodes takes ~11 min (cold torch.compile + model load from GPFS). Runs take ~2.3 min;
+  a group takes ~1.4 h.
+* Running: L40S 13390840/41, L40 13390850/51. Others pending (nodes reserved for owner partitions).
+* E6 (`bf16-mem24`, 21.6 GB budget) added to the config (the earlier edit had silently not applied);
+  worker 13390965 (A6000|l40s, `--precisions bf16-mem24 --no-sensor`).
+* Paper: `paper/build.sh` regenerates analysis -> Q2 -> tables/macros/figures -> PDF.
+  `python -m jpt.paper` writes generated.tex (claim macros), tables/*.tex, figures/ (incl. q2_comparison.png).
+  Visual check: `uv run --no-project --with pymupdf==1.26.5 python -I scripts/pdf_pages.py paper/main.pdf paper/preview`.
+  Still to write once the data is complete: sections/results_gpu.tex, results_extra.tex (accuracy, E5, E6),
+  q2_results.tex, discussion_results.tex, abstract.tex. Also check that every claim in results_q1.tex
+  still holds on the full data.
