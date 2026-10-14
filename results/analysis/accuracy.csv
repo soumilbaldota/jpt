@@ -5,6 +5,9 @@ granite-3.3-8b,bf16,l40,arc_challenge,acc_norm,none,0.6672354948805461,0.0137698
 granite-3.3-8b,bf16,l40,gsm8k,sample_len,,1319.0,1319.0
 granite-3.3-8b,bf16,l40,gsm8k,exact_match,strict-match,0.6497346474601972,0.013140409455571276
 granite-3.3-8b,bf16,l40,gsm8k,exact_match,flexible-extract,0.7005307050796058,0.012616300735519644
+granite-3.3-8b,bf16,l40,hellaswag,sample_len,,10042.0,10042.0
+granite-3.3-8b,bf16,l40,hellaswag,acc,none,0.6700856403106951,0.004692208279690502
+granite-3.3-8b,bf16,l40,hellaswag,acc_norm,none,0.8460466042620992,0.0036016648387189095
 granite-3.3-8b,fp8,a6000,arc_challenge,sample_len,,1172.0,1172.0
 granite-3.3-8b,fp8,a6000,arc_challenge,acc,none,0.628839590443686,0.01411797190114269
 granite-3.3-8b,fp8,a6000,arc_challenge,acc_norm,none,0.6629692832764505,0.013813476652902168
@@ -20,6 +23,9 @@ granite-3.3-8b,fp8,l40s,gsm8k,exact_match,flexible-extract,0.731614859742229,0.0
 granite-3.3-8b,fp8,a6000,hellaswag,sample_len,,10042.0,10042.0
 granite-3.3-8b,fp8,a6000,hellaswag,acc,none,0.6683927504481179,0.004698285350019508
 granite-3.3-8b,fp8,a6000,hellaswag,acc_norm,none,0.8432583150766779,0.003628140427399715
+granite-3.3-8b,fp8,l40s,hellaswag,sample_len,,10042.0,10042.0
+granite-3.3-8b,fp8,l40s,hellaswag,acc,none,0.6661023700458076,0.004706398252382118
+granite-3.3-8b,fp8,l40s,hellaswag,acc_norm,none,0.8434574785899224,0.0036262628054424505
 granite-3.3-8b,fp8,a6000,mmlu_abstract_algebra,sample_len,,100.0,100.0
 granite-3.3-8b,fp8,a6000,mmlu_abstract_algebra,acc,none,0.35,0.04793724854411023
 granite-3.3-8b,fp8,a6000,mmlu_anatomy,sample_len,,135.0,135.0
@@ -144,6 +150,12 @@ granite-3.3-8b,fp8,a6000,mmlu_humanities,sample_len,,4705.0,4705.0
 granite-3.3-8b,fp8,a6000,mmlu_humanities,acc,none,0.6165781083953241,0.006851066973988492
 granite-3.3-8b,fp8,a6000,mmlu,sample_len,,14042.0,14042.0
 granite-3.3-8b,fp8,a6000,mmlu,acc,none,0.6447087309500071,0.0038603943784400394
+granite-3.3-8b,int4,l40s,arc_challenge,sample_len,,1172.0,1172.0
+granite-3.3-8b,int4,l40s,arc_challenge,acc,none,0.6228668941979523,0.01416336689619262
+granite-3.3-8b,int4,l40s,arc_challenge,acc_norm,none,0.6518771331058021,0.013921008595179299
+granite-3.3-8b,int4,l40s,gsm8k,sample_len,,1319.0,1319.0
+granite-3.3-8b,int4,l40s,gsm8k,exact_match,strict-match,0.6277482941622441,0.013315375362565036
+granite-3.3-8b,int4,l40s,gsm8k,exact_match,flexible-extract,0.6603487490523123,0.013045045067665257
 llama-3-8b,fp8,a6000,arc_challenge,sample_len,,1172.0,1172.0
 llama-3-8b,fp8,a6000,arc_challenge,acc,none,0.5520477815699659,0.014532011498211617
 llama-3-8b,fp8,a6000,arc_challenge,acc_norm,none,0.5955631399317406,0.014342036483436283
