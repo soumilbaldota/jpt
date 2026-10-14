@@ -241,3 +241,22 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
   runs (AOT kernels). They must agree within run-to-run noise; state it in the paper.
 * Progress at 01:23: complete: A6000 granite bf16/fp8, llama bf16; L40 granite/llama bf16;
   L40S granite bf16/fp8, llama bf16. Running: L40 fp8 (both), L40S llama fp8, L40S int4-kv16 (both).
+
+### 2026-10-14 04:40 — CP7: main grid COMPLETE on A6000, L40S, L40; paper drafted end-to-end
+* **E3 main grid complete** on all three GPU types (2 models x 3 precisions x 5 batches x 2 phases
+  x 3 reps): 694 runs total so far, **0 excluded** (max trace/counter 1.7%). L40S E5 ablation complete.
+  E6 Granite complete (21.6 GB budget -> max batch 10, J/token 2.96x the full-card batch-64 value).
+* Remaining (running/queued): E5 int4-kv16 on A6000 + L40 (both models), E6 Llama (A6000),
+  accuracy (26/32 files), RTX PRO 6000/H100 workers (queued, best-effort; never got nodes so far).
+* Audits done: (1) 218 runs have git_dirty=true, but the uncommitted files were analysis code or
+  unbuilt Rust edits (reconstructed from history); provenance now records dirty_files + binary_sha256.
+  (2) The A6000 INT4 group was split across boards/FlashInfer builds; the 0.2-3.3% difference matches
+  the 2.2% fingerprint difference of the two boards (board variation, not kernels).
+  (3) Prefill claim corrected: low-bit weights do not help prefill on the A6000 (weight-only), but do
+  on Ada. (4) All data-derived numbers in the paper come from `paper/generated.tex` macros.
+* Key results: batch 1->64 median 18.7x; precision worst/best 2.31x; GPU 1.19x; Shapley (Llama, A6000 BF16 b1
+  -> L40S INT4 b64 = 55.5x): batch 76%, precision 20%, GPU 3.9% of the log-reduction; R^2 0.996.
+  Q2: all 15 convertible published figures within 10^0.9 of our closest cell.
+* Next: when the jobs finish, run `bash paper/build.sh`, write `paper/sections/accuracy_text.tex`, re-audit
+  every claim against the final macros (grep the sections for literals with the Python scan in this
+  session), render pages (`scripts/pdf_pages.py`) and check them visually, update the README, commit.
