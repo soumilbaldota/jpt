@@ -7,10 +7,10 @@
 </defs>
 <rect width="1120" height="584" fill="#ffffff"/>
 <rect x="20" y="16" width="1080" height="52" rx="6" fill="#f3f3f1" stroke="#8a8984" stroke-width="1.2"/>
-<text x="32" y="36" font-size="13.5" font-weight="bold" fill="#0b0b0b">Run orchestrator (jpt.grid)</text>
-<text x="32" y="55" font-size="12" fill="#52514e">per GPU × model × precision: start vLLM once  ·  per repetition × batch (shuffled) × phase: one measured run</text>
+<text x="32" y="36" font-size="13.5" font-weight="bold" fill="#0b0b0b">Slurm worker (Rust: jpt worker), one per GPU job</text>
+<text x="32" y="55" font-size="12" fill="#52514e">detect GPU type · claim a (model, precision) group · start vLLM once · per repetition × batch (shuffled) × phase: one measured run</text>
 <rect x="20" y="100" width="480" height="300" rx="6" fill="#eaf2fc" stroke="#8a8984" stroke-width="1.2"/>
-<text x="32" y="120" font-size="13" font-weight="bold" fill="#0b0b0b">Measurement process (CPU only, never opens a CUDA context)</text>
+<text x="32" y="120" font-size="13" font-weight="bold" fill="#0b0b0b">Measurement process (Rust; CPU only, no CUDA context)</text>
 <rect x="36" y="134" width="448" height="84" rx="6" fill="#ffffff" stroke="#8a8984" stroke-width="1.2"/>
 <text x="48" y="154" font-size="13.5" font-weight="bold" fill="#0b0b0b">Closed-loop load generator</text>
 <text x="48" y="173" font-size="12" fill="#52514e">B workers, each sends requests back to back</text>
@@ -21,9 +21,9 @@
 <text x="48" y="267" font-size="12" fill="#52514e">requests running / waiting, preemptions, KV-cache use</text>
 <rect x="36" y="288" width="448" height="100" rx="6" fill="#ffffff" stroke="#8a8984" stroke-width="1.2"/>
 <text x="48" y="308" font-size="13.5" font-weight="bold" fill="#0b0b0b">Energy meter</text>
-<text x="48" y="327" font-size="12" fill="#52514e">Zeus window begin/end: headline energy E</text>
-<text x="48" y="343" font-size="12" fill="#52514e">raw NVML energy counter at the window edges</text>
-<text x="48" y="359" font-size="12" fill="#52514e">100 ms power-trace sampler thread (cross-check)</text>
+<text x="48" y="327" font-size="12" fill="#52514e">Zeus window (Python sidecar): headline energy E</text>
+<text x="48" y="343" font-size="12" fill="#52514e">raw NVML energy counter, read at window edges only</text>
+<text x="48" y="359" font-size="12" fill="#52514e">100 ms trace of the power fields (cross-check)</text>
 <text x="48" y="375" font-size="12" fill="#52514e">device mapped by UUID (NVML ignores CUDA_VISIBLE_DEVICES)</text>
 <rect x="620" y="100" width="480" height="214" rx="6" fill="#fdeee7" stroke="#8a8984" stroke-width="1.2"/>
 <text x="632" y="120" font-size="13" font-weight="bold" fill="#0b0b0b">vLLM server process</text>
@@ -37,7 +37,7 @@
 <text x="648" y="274" font-size="13.5" font-weight="bold" fill="#0b0b0b">Model executor</text>
 <text x="648" y="293" font-size="12" fill="#52514e">BF16 · FP8 (CUTLASS W8A8 / Marlin weight-only) · INT4 (Marlin)</text>
 <rect x="620" y="334" width="480" height="66" rx="6" fill="#e3f4ec" stroke="#8a8984" stroke-width="1.2"/>
-<text x="632" y="354" font-size="13" font-weight="bold" fill="#0b0b0b">GPU board: NVIDIA L4 (24 GB) or RTX A6000 (48 GB)</text>
+<text x="632" y="354" font-size="13" font-weight="bold" fill="#0b0b0b">GPU board: RTX A6000 · L40S · L40 · RTX PRO 6000 · H100</text>
 <text x="632" y="373" font-size="12" fill="#52514e">on-board power sensor feeds the driver energy counter (mJ)</text>
 <polyline points="255,68 255,98" fill="none" stroke="#52514e" stroke-width="1.4" marker-end="url(#a)"/>
 <text x="263" y="88" font-size="11.5" fill="#52514e" text-anchor="start">run spec</text>
@@ -64,7 +64,7 @@
 <text x="402" y="527" font-size="12" fill="#52514e">+ accuracy from lm-evaluation-harness</text>
 <rect x="760" y="440" width="340" height="104" rx="6" fill="#f3f3f1" stroke="#8a8984" stroke-width="1.2"/>
 <text x="772" y="460" font-size="13.5" font-weight="bold" fill="#0b0b0b">Published-figure table (Q2)</text>
-<text x="772" y="479" font-size="12" fill="#52514e">entered by one member, verified by the other</text>
+<text x="772" y="479" font-size="12" fill="#52514e">entered with page / table location</text>
 <text x="772" y="495" font-size="12" fill="#52514e">boundary noted (chip / card / server / facility)</text>
 <text x="772" y="511" font-size="12" fill="#52514e">matched to our closest run</text>
 <text x="772" y="527" font-size="12" fill="#52514e">differences listed, not corrected</text>

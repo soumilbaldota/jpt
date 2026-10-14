@@ -18,3 +18,9 @@ harness/target/
 results/claims/
 results/accuracy/lm_eval_raw/
 literature/papers/*.pdf
+paper/*.aux
+paper/*.log
+paper/*.bbl
+paper/*.blg
+paper/*.out
+paper/preview/
