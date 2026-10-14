@@ -4,7 +4,7 @@ within \AccFpEightNumericsMaxDiff{} points. The tasks' standard errors are about
 \AccStderrGsmEightk{} points (GSM8K, ARC) and \AccStderrMmlu{} points (HellaSwag, MMLU), so FP8
 is within noise everywhere except Granite's GSM8K score (\AccDeltaGraniteFpEightGsmEightk{}
 points). Small numeric changes can flip long greedy generations, so we do not read that as an
-improvement. INT4 (GPTQ weights with an uncalibrated FP8 KV cache) costs \AccDeltaIntFourMax{} to
-\AccDeltaIntFourMin{} points, most on multi-step arithmetic (GSM8K, Llama
+improvement. INT4 (GPTQ weights with an uncalibrated FP8 KV cache) changes accuracy by
+\AccDeltaIntFourMin{} to \AccDeltaIntFourMax{} points, with the largest loss on multi-step arithmetic (GSM8K, Llama
 \AccDeltaLlamaIntFourGsmEightk{} points). Its energy savings are therefore not free, whereas FP8's
 are nearly so.
