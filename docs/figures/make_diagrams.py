@@ -1,6 +1,6 @@
-"""Methodology diagrams for the proposal (SVG -> PNG + PDF).
+"""Methodology diagrams (SVG -> PNG + PDF).
 
-    .venv/bin/pip install cairosvg && .venv/bin/python docs/figures/make_diagrams.py
+    uv run --no-project --with cairosvg python docs/figures/make_diagrams.py
 """
 from pathlib import Path
 
@@ -49,26 +49,26 @@ def text(x, y, t, size=12, color=INK2, anchor="start", weight="normal"):
 # --------------------------------------------------------------------------- Fig. 1: HLD
 def hld():
     b = ""
-    b += box(20, 16, 1080, 52, "Run orchestrator (jpt.grid)",
-             ["per GPU × model × precision: start vLLM once  ·  per repetition × batch (shuffled) × phase: one measured run"],
+    b += box(20, 16, 1080, 52, "Slurm worker (Rust: jpt worker), one per GPU job",
+             ["detect GPU type · claim a (model, precision) group · start vLLM once · per repetition × batch (shuffled) × phase: one measured run"],
              fill=OUTF)
     # measurement process
-    b += box(20, 100, 480, 300, "Measurement process (CPU only, never opens a CUDA context)", fill=CLIENT, title_size=13)
+    b += box(20, 100, 480, 300, "Measurement process (Rust; CPU only, no CUDA context)", fill=CLIENT, title_size=13)
     b += box(36, 134, 448, 84, "Closed-loop load generator",
              ["B workers, each sends requests back to back", "1,024-token prompts as token ids; ignore_eos, 1,024 out",
               "streamed responses give TTFT, TPOT, exact token counts"])
     b += box(36, 228, 448, 50, "Server-metrics scraper (every 1 s)",
              ["requests running / waiting, preemptions, KV-cache use"])
     b += box(36, 288, 448, 100, "Energy meter",
-             ["Zeus window begin/end: headline energy E", "raw NVML energy counter at the window edges",
-              "100 ms power-trace sampler thread (cross-check)", "device mapped by UUID (NVML ignores CUDA_VISIBLE_DEVICES)"])
+             ["Zeus window (Python sidecar): headline energy E", "raw NVML energy counter, read at window edges only",
+              "100 ms trace of the power fields (cross-check)", "device mapped by UUID (NVML ignores CUDA_VISIBLE_DEVICES)"])
     # server
     b += box(620, 100, 480, 214, "vLLM server process", fill=SERVER, title_size=13)
     b += box(636, 134, 448, 50, "OpenAI-compatible API", ["/v1/completions (streaming)  ·  /metrics  ·  /health"])
     b += box(636, 194, 448, 50, "Scheduler", ["continuous batching, PagedAttention KV cache, prefix caching off"])
     b += box(636, 254, 448, 50, "Model executor", ["BF16 · FP8 (CUTLASS W8A8 / Marlin weight-only) · INT4 (Marlin)"])
     # gpu
-    b += box(620, 334, 480, 66, "GPU board: NVIDIA L4 (24 GB) or RTX A6000 (48 GB)",
+    b += box(620, 334, 480, 66, "GPU board: RTX A6000 · L40S · L40 · RTX PRO 6000 · H100",
              ["on-board power sensor feeds the driver energy counter (mJ)"], fill=GPU, title_size=13)
     # arrows
     b += arrow([(255, 68), (255, 98)], "run spec", 263, 88)
@@ -85,7 +85,7 @@ def hld():
              ["J/token: total, idle-subtracted, decode-only", "factor ratios with other factors held fixed",
               "Shapley split, log-linear main effects", "+ accuracy from lm-evaluation-harness"], fill=OUTF)
     b += box(760, 440, 340, 104, "Published-figure table (Q2)",
-             ["entered by one member, verified by the other", "boundary noted (chip / card / server / facility)",
+             ["entered with page / table location", "boundary noted (chip / card / server / facility)",
               "matched to our closest run", "differences listed, not corrected"], fill=OUTF)
     b += arrow([(190, 400), (190, 438)])
     b += arrow([(360, 492), (388, 492)])
