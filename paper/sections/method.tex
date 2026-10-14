@@ -36,8 +36,8 @@ requests, every worker issues the same number, and energy and token counts cover
 same interval. Prefill-only runs use the same prompts and batch with \texttt{max\_tokens}\,=\,1.
 Each cell is repeated three times. We report
 \begin{align*}
-\text{\Jt} &= E/N_\text{out},\qquad
-\text{idle-subtracted} = (E - P_\text{idle}T)/N_\text{out},\\
+\text{\Jt} &= E/N_\text{out},\\
+\text{idle-subtracted} &= (E - P_\text{idle}T)/N_\text{out},\\
 \text{decode-only} &= (E - n_\text{req}E_\text{prefill})/N_\text{out},
 \end{align*}
 where $E_\text{prefill}$ is the per-request energy of the matching prefill-only run (not
