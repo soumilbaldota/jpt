@@ -1,0 +1,43 @@
+{
+ "model": "llama-3-8b",
+ "precision": "fp8",
+ "task": "hellaswag",
+ "gpu": "a6000",
+ "num_fewshot": 10,
+ "results": {
+  "hellaswag": {
+   "name": "hellaswag",
+   "alias": "hellaswag",
+   "sample_len": 10042,
+   "acc,none": 0.6199960167297351,
+   "acc_stderr,none": 0.004843954338451633,
+   "acc_norm,none": 0.8180641306512647,
+   "acc_norm_stderr,none": 0.003850032157539436
+  }
+ },
+ "config": {
+  "model": "vllm",
+  "model_args": {
+   "pretrained": "/insomnia001/depts/edu/users/ssb2234/jpt/checkpoints/llama-3-8b-fp8-dynamic",
+   "dtype": "bfloat16",
+   "gpu_memory_utilization": 0.85,
+   "max_model_len": 4096,
+   "seed": 0,
+   "enable_prefix_caching": true
+  },
+  "batch_size": "auto",
+  "batch_sizes": [],
+  "device": "cuda:0",
+  "use_cache": null,
+  "limit": null,
+  "bootstrap_iters": 100000,
+  "gen_kwargs": {},
+  "random_seed": 0,
+  "numpy_seed": 0,
+  "torch_seed": 0,
+  "fewshot_seed": 0
+ },
+ "versions": {
+  "hellaswag": 1.0
+ }
+}

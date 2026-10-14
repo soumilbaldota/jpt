@@ -1,0 +1,167 @@
+{
+ "gpu": {
+  "nvml_index": 0,
+  "name": "NVIDIA L40S",
+  "uuid": "GPU-8e80ff64-241d-ca5b-8d6e-524a59f0fa53",
+  "driver": "550.54.14",
+  "memory_total_gb": 48.305799168,
+  "power_limit_w": 350.0,
+  "power_default_limit_w": 350.0,
+  "max_sm_clock_mhz": 2520,
+  "max_mem_clock_mhz": 9001,
+  "persistence_mode": 1,
+  "cuda_driver_version": 12040,
+  "vbios": "95.02.66.00.02",
+  "compute_capability": [
+   8,
+   9
+  ]
+ },
+ "seconds": 20,
+ "rows": [
+  {
+   "counter_w": 348.1436800349307,
+   "duration_s": 20.002376602962613,
+   "n_reads": 0,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 348.273,
+   "sm_clock_end_mhz": 1845,
+   "matmul_per_s": 1639.9051298305021,
+   "counter_j_per_matmul": 0.21229501249923785,
+   "mode": "edges_only",
+   "rep": 0
+  },
+  {
+   "counter_w": 348.16321874560003,
+   "duration_s": 20.003210060764104,
+   "n_reads": 200,
+   "power_usage_mean_w": 348.32707000000005,
+   "power_usage_end_w": 347.984,
+   "sm_clock_end_mhz": 1845,
+   "matmul_per_s": 1625.6390799886367,
+   "counter_j_per_matmul": 0.21417005965926564,
+   "mode": "power_100ms",
+   "rep": 0
+  },
+  {
+   "counter_w": 349.88981786476734,
+   "duration_s": 20.00269125495106,
+   "n_reads": 20,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 347.924,
+   "sm_clock_end_mhz": 1860,
+   "matmul_per_s": 1628.580853685716,
+   "counter_j_per_matmul": 0.21484338163064834,
+   "mode": "counter_1000ms",
+   "rep": 0
+  },
+  {
+   "counter_w": 348.20439655929493,
+   "duration_s": 20.002432676963508,
+   "n_reads": 195,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 348.322,
+   "sm_clock_end_mhz": 1845,
+   "matmul_per_s": 1634.2512197352582,
+   "counter_j_per_matmul": 0.21306662791764816,
+   "mode": "counter_100ms",
+   "rep": 0
+  },
+  {
+   "counter_w": 348.09847684031615,
+   "duration_s": 20.002471895888448,
+   "n_reads": 1501,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 348.693,
+   "sm_clock_end_mhz": 1875,
+   "matmul_per_s": 1642.5469897424737,
+   "counter_j_per_matmul": 0.21192603865469486,
+   "mode": "counter_10ms",
+   "rep": 0
+  },
+  {
+   "counter_w": 348.0209442513833,
+   "duration_s": 20.00247719278559,
+   "n_reads": 4697,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 348.737,
+   "sm_clock_end_mhz": 1875,
+   "matmul_per_s": 1651.6954216008808,
+   "counter_j_per_matmul": 0.21070527876990133,
+   "mode": "counter_1ms",
+   "rep": 0
+  },
+  {
+   "counter_w": 348.1137270293584,
+   "duration_s": 20.00260966271162,
+   "n_reads": 0,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 348.199,
+   "sm_clock_end_mhz": 1860,
+   "matmul_per_s": 1640.2359768666456,
+   "counter_j_per_matmul": 0.21223392971440763,
+   "mode": "edges_only",
+   "rep": 1
+  },
+  {
+   "counter_w": 349.86972513593423,
+   "duration_s": 20.003008254803717,
+   "n_reads": 200,
+   "power_usage_mean_w": 348.094945,
+   "power_usage_end_w": 348.184,
+   "sm_clock_end_mhz": 1875,
+   "matmul_per_s": 1647.5021946804359,
+   "counter_j_per_matmul": 0.21236373843119405,
+   "mode": "power_100ms",
+   "rep": 1
+  },
+  {
+   "counter_w": 348.1426048537917,
+   "duration_s": 20.002490079961717,
+   "n_reads": 20,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 348.317,
+   "sm_clock_end_mhz": 1875,
+   "matmul_per_s": 1653.544127145159,
+   "counter_j_per_matmul": 0.21054328042328044,
+   "mode": "counter_1000ms",
+   "rep": 1
+  },
+  {
+   "counter_w": 348.10378819446663,
+   "duration_s": 20.002882002852857,
+   "n_reads": 194,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 348.405,
+   "sm_clock_end_mhz": 1890,
+   "matmul_per_s": 1658.3110371430014,
+   "counter_j_per_matmul": 0.20991465436676615,
+   "mode": "counter_100ms",
+   "rep": 1
+  },
+  {
+   "counter_w": 348.0184930053357,
+   "duration_s": 20.00241406681016,
+   "n_reads": 1501,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 348.364,
+   "sm_clock_end_mhz": 1875,
+   "matmul_per_s": 1661.4494575003944,
+   "counter_j_per_matmul": 0.20946679505310986,
+   "mode": "counter_10ms",
+   "rep": 1
+  },
+  {
+   "counter_w": 347.7156070235233,
+   "duration_s": 20.00244987430051,
+   "n_reads": 4730,
+   "power_usage_mean_w": null,
+   "power_usage_end_w": 347.884,
+   "sm_clock_end_mhz": 1905,
+   "matmul_per_s": 1661.7464465043372,
+   "counter_j_per_matmul": 0.20924708926261318,
+   "mode": "counter_1ms",
+   "rep": 1
+  }
+ ]
+}

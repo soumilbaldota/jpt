@@ -1,0 +1,143 @@
+{
+ "gpu": {
+  "nvml_index": 0,
+  "name": "NVIDIA L40",
+  "uuid": "GPU-81636f80-526e-20d7-f73e-b25b1e199b31",
+  "driver": "550.54.14",
+  "memory_total_gb": 48.305799168,
+  "power_limit_w": 300.0,
+  "power_default_limit_w": 300.0,
+  "max_sm_clock_mhz": 2490,
+  "max_mem_clock_mhz": 9001,
+  "persistence_mode": 1,
+  "cuda_driver_version": 12040,
+  "vbios": "95.02.39.00.01",
+  "compute_capability": [
+   8,
+   9
+  ],
+  "zeus": false,
+  "zeus_error": null
+ },
+ "matmul_ms": 0.9511532203759998,
+ "idle": {
+  "duration_s": 30.00512967503164,
+  "energy_j": 2543.5329999923706,
+  "energy_source": "nvml_counter",
+  "zeus_j": NaN,
+  "counter_j": 2543.5329999923706,
+  "trace_j": 2567.128326778157,
+  "trace_vs_counter": 0.009276595501555133,
+  "trace_instant_j": 2544.6887560697814,
+  "trace_instant_vs_counter": 0.0004543900462130073,
+  "zeus_vs_counter": NaN,
+  "mean_power_w": 84.76993859183142,
+  "max_power_w": 86.682,
+  "mean_sm_clock_mhz": 2490.0,
+  "mean_temp_c": 47.013333333333335,
+  "max_temp_c": 48,
+  "peak_mem_used_gb": 1.322975232,
+  "mean_util_gpu": 0.0,
+  "n_trace_samples": 300
+ },
+ "steady": {
+  "duration_s": 30.012377428007312,
+  "energy_j": 9004.04999999702,
+  "energy_source": "nvml_counter",
+  "zeus_j": NaN,
+  "counter_j": 9004.04999999702,
+  "trace_j": 8847.5671212835,
+  "trace_vs_counter": 0.017379165899075538,
+  "trace_instant_j": 8983.412036255886,
+  "trace_instant_vs_counter": 0.0022920756483072115,
+  "zeus_vs_counter": NaN,
+  "mean_power_w": 300.01122109021964,
+  "max_power_w": 305.5,
+  "mean_sm_clock_mhz": 1523.8,
+  "mean_temp_c": 63.28333333333333,
+  "max_temp_c": 68,
+  "peak_mem_used_gb": 1.322975232,
+  "mean_util_gpu": 98.3,
+  "n_trace_samples": 300,
+  "n_matmul": 22690,
+  "j_per_matmul": 0.39682899955914586
+ },
+ "update_period_s": {
+  "power_usage": 0.10153561399783939,
+  "energy_counter": 0.09991204697871581,
+  "power_instant": 0.10281149396905676
+ },
+ "step": {
+  "rise_10_s": 0.11555350298294798,
+  "rise_90_s": 1.0851667679962702,
+  "fall_90_s": 0.28255652904044837,
+  "fall_10_s": 2.0126340580172837
+ },
+ "square_wave": [
+  {
+   "period_s": 0.01,
+   "counter_w": 273.9640511457393,
+   "trace_w": 269.3036771306085,
+   "trace_vs_counter": 0.017010896121738367,
+   "trace_instant_vs_counter": 0.00011425907675332759,
+   "counter_vs_naive_expected": 0.4239993006524479
+  },
+  {
+   "period_s": 0.025,
+   "counter_w": 261.79480439388806,
+   "trace_w": 258.15178879993414,
+   "trace_vs_counter": 0.013915538172685668,
+   "trace_instant_vs_counter": 0.0008847662808145045,
+   "counter_vs_naive_expected": 0.36074648046807706
+  },
+  {
+   "period_s": 0.05,
+   "counter_w": 251.89796628391224,
+   "trace_w": 239.38094484673616,
+   "trace_vs_counter": 0.04969083959601428,
+   "trace_instant_vs_counter": 0.04381574661578285,
+   "counter_vs_naive_expected": 0.30930509431417236
+  },
+  {
+   "period_s": 0.1,
+   "counter_w": 242.47691315253977,
+   "trace_w": 244.02327035841373,
+   "trace_vs_counter": 0.006377337890725975,
+   "trace_instant_vs_counter": 0.015213965452789623,
+   "counter_vs_naive_expected": 0.26033672414159326
+  },
+  {
+   "period_s": 0.2,
+   "counter_w": 230.30641069007953,
+   "trace_w": 225.06066487220062,
+   "trace_vs_counter": 0.022777246200662956,
+   "trace_instant_vs_counter": 0.03390055821925511,
+   "counter_vs_naive_expected": 0.19707737707524078
+  },
+  {
+   "period_s": 0.5,
+   "counter_w": 209.36866586090997,
+   "trace_w": 187.46255862913426,
+   "trace_vs_counter": 0.10462934910388448,
+   "trace_instant_vs_counter": 0.08309629464764588,
+   "counter_vs_naive_expected": 0.0882480110716108
+  },
+  {
+   "period_s": 1.0,
+   "counter_w": 203.9016396382033,
+   "trace_w": 205.99648415055208,
+   "trace_vs_counter": 0.010273799249803952,
+   "trace_instant_vs_counter": 0.014645585374900932,
+   "counter_vs_naive_expected": 0.05983172256505228
+  },
+  {
+   "period_s": 2.0,
+   "counter_w": 200.38271624338196,
+   "trace_w": 202.55461917569443,
+   "trace_vs_counter": 0.010838773787627936,
+   "trace_instant_vs_counter": 0.026147660497846503,
+   "counter_vs_naive_expected": 0.04154120440283733
+  }
+ ],
+ "naive_expected_w": 192.39057984102553
+}

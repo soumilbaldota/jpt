@@ -269,12 +269,18 @@ pub async fn run_load<B: Backend>(backend: &B, pool: &PromptPool, p: &LoadParams
     let samples: RefCell<Vec<(f64, BTreeMap<String, f64>)>> = RefCell::new(vec![]);
     let rounds: Cell<Option<u32>> = Cell::new(p.fixed_waves);
     let exited = Cell::new(false);
+    // Workers whose first request has completed. The wave count is estimated from the first
+    // FULL wave: in compute-bound prefill vLLM serves a wave's prompts one after another, so
+    // the first completion (1/B of the wave) would overestimate the waves needed B-fold.
+    let first_done = Cell::new(0usize);
+    let max_seq_started = Cell::new(0u32);
     let failed: RefCell<Option<String>> = RefCell::new(None);
     let done = tokio::sync::Notify::new();
 
     let t_start = hooks.on_start();
     let worker = |w: usize| {
         let (records, rounds, exited, failed) = (&records, &rounds, &exited, &failed);
+        let (first_done, max_seq_started) = (&first_done, &max_seq_started);
         async move {
             let mut k = 0u32;
             loop {
@@ -298,16 +304,21 @@ pub async fn run_load<B: Backend>(backend: &B, pool: &PromptPool, p: &LoadParams
                 }
                 let prompt = pool.next().to_vec();
                 let mut rec = RequestRecord { worker: w, seq: k, t_send: now_s(), ..Default::default() };
+                max_seq_started.set(max_seq_started.get().max(k));
                 backend.request(&mut rec, &prompt, p.max_tokens).await;
                 if let Some(e) = &rec.error {
                     failed.borrow_mut().get_or_insert(e.clone());
                 }
                 records.borrow_mut().push(rec);
                 k += 1;
-                if rounds.get().is_none() {
-                    let first = now_s() - t_start;
-                    let n = (p.min_duration_s / first).ceil().max(p.min_waves as f64).min(p.max_waves as f64);
-                    rounds.set(Some(n as u32));
+                if k == 1 {
+                    first_done.set(first_done.get() + 1);
+                }
+                if rounds.get().is_none() && first_done.get() == p.concurrency {
+                    let wave = now_s() - t_start;
+                    let n = (p.min_duration_s / wave).ceil().max(p.min_waves as f64).min(p.max_waves as f64) as u32;
+                    // never fewer than a request some worker has already started
+                    rounds.set(Some(n.max(max_seq_started.get() + 1)));
                 }
             }
         }
@@ -363,6 +374,38 @@ mod tests {
         assert!(r.records.iter().all(|x| x.ok && x.output_tokens == 16));
         assert!(r.t_end - r.t_start >= 0.3);
         assert!(!r.metric_samples.is_empty());
+    }
+
+    /// Compute-bound prefill: the server handles one request at a time, so a wave of B
+    /// requests takes B x the first one. The window must be ~min_duration, not B x longer.
+    #[test]
+    fn serialized_server_does_not_overshoot() {
+        struct Serial(tokio::sync::Mutex<()>);
+        impl Backend for Serial {
+            async fn request(&self, rec: &mut RequestRecord, prompt: &[u32], max_tokens: u32) {
+                let _g = self.0.lock().await;
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                let now = now_s();
+                rec.t_first = Some(now);
+                rec.t_last = Some(now);
+                rec.prompt_tokens = prompt.len() as u64;
+                rec.output_tokens = max_tokens as u64;
+                rec.ok = true;
+            }
+            async fn scrape_metrics(&self) -> Option<BTreeMap<String, f64>> {
+                None
+            }
+        }
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let be = Serial(tokio::sync::Mutex::new(()));
+        let pool = PromptPool::random(8, 8, 0);
+        let p = LoadParams { concurrency: 8, max_tokens: 1, min_duration_s: 0.6, min_waves: 2, max_waves: 100000,
+                             fixed_waves: None, scrape_interval_s: 0.05 };
+        let r = rt.block_on(run_load(&be, &pool, &p, &mut NoHooks)).unwrap();
+        let dur = r.t_end - r.t_start;
+        assert!(dur >= 0.6 && dur < 1.0, "window {dur}");
+        let waves = r.records.iter().map(|x| x.seq).max().unwrap() + 1;
+        assert_eq!(r.records.len() as u32, 8 * waves);
     }
 
     /// First request slow, the rest fast: the window must still reach min_duration with

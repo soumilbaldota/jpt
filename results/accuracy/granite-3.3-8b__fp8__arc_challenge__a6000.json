@@ -1,0 +1,43 @@
+{
+ "model": "granite-3.3-8b",
+ "precision": "fp8",
+ "task": "arc_challenge",
+ "gpu": "a6000",
+ "num_fewshot": 25,
+ "results": {
+  "arc_challenge": {
+   "name": "arc_challenge",
+   "alias": "arc_challenge",
+   "sample_len": 1172,
+   "acc,none": 0.628839590443686,
+   "acc_stderr,none": 0.01411797190114269,
+   "acc_norm,none": 0.6629692832764505,
+   "acc_norm_stderr,none": 0.013813476652902168
+  }
+ },
+ "config": {
+  "model": "vllm",
+  "model_args": {
+   "pretrained": "/insomnia001/depts/edu/users/ssb2234/jpt/checkpoints/granite-3.3-8b-fp8-dynamic",
+   "dtype": "bfloat16",
+   "gpu_memory_utilization": 0.85,
+   "max_model_len": 4096,
+   "seed": 0,
+   "enable_prefix_caching": true
+  },
+  "batch_size": "auto",
+  "batch_sizes": [],
+  "device": "cuda:0",
+  "use_cache": null,
+  "limit": null,
+  "bootstrap_iters": 100000,
+  "gen_kwargs": {},
+  "random_seed": 0,
+  "numpy_seed": 0,
+  "torch_seed": 0,
+  "fewshot_seed": 0
+ },
+ "versions": {
+  "arc_challenge": 1.0
+ }
+}
