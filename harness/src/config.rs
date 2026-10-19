@@ -68,6 +68,21 @@ pub struct Model {
     /// The model's trained context (config.json max_position_embeddings).
     #[serde(default)]
     pub max_context: Option<u32>,
+    /// Checkpoints served from node-local disk per precision (`python -m jpt.stage`).
+    #[serde(default)]
+    pub stage: BTreeMap<String, Stage>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct Stage {
+    pub repo: String,
+    pub revision: String,
+}
+
+/// Node-local directory for staged checkpoints (same rule as src/jpt/stage.py).
+pub fn stage_root() -> PathBuf {
+    std::env::var_os("JPT_STAGE").map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(format!("/local/jpt-stage-{}", std::env::var("USER").unwrap_or_else(|_| "user".into()))))
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -237,6 +252,9 @@ impl Config {
     pub fn checkpoint_path(&self, model: &str, precision: &str) -> Result<PathBuf> {
         let m = self.models.get(model).with_context(|| format!("unknown model {model}"))?;
         let p = self.precisions.get(precision).with_context(|| format!("unknown precision {precision}"))?;
+        if let Some(st) = m.stage.get(precision) {
+            return Ok(stage_root().join(format!("{}@{}", st.repo.replace('/', "__"), &st.revision[..12])));
+        }
         let s = if p.checkpoint == "base" { m.path.clone() } else { p.checkpoint.replace("{model}", model) };
         let pb = PathBuf::from(s);
         Ok(if pb.is_absolute() { pb } else { root().join(pb) })

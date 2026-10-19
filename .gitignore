@@ -13,6 +13,7 @@ results/smoke/
 .venv-quant/
 models/*
 !models/MANIFEST.json
+!models/MANIFEST_staged.json
 checkpoints/*.tmp
 harness/target/
 results/claims/
