@@ -1,0 +1,25 @@
+\subsection{Context length (E7)}
+\label{sec:context}
+\begin{figure*}[t]\centering
+\IfFileExists{figures/e7_context_decode.png}{\includegraphics[width=0.85\textwidth]{figures/e7_context_decode.png}}{}
+\caption{Energy per output token vs.\ prompt length (powers of two, 1{,}024 output tokens), both axes
+logarithmic. Colour = precision (BF16 solid, INT4 dashed), marker = batch. Lines end where the
+batch no longer fits in the KV cache; Llama-3-8B stops at 4K prompts (8{,}192-token context).}
+\label{fig:context}
+\end{figure*}
+The main grid fixes 1K-token prompts. Figure~\ref{fig:context} varies the prompt from 128 to
+\CtxGraniteMaxPrompt{} tokens. At batch~1 a \CtxGraniteMaxPrompt{} prompt raises Granite's BF16 \Jt{} by
+\CtxGraniteBfOneSixGrowthBOneMin--\CtxGraniteBfOneSixGrowthBOneMax$\times$ over a 1K prompt, and its INT4 \Jt{} by
+\CtxGraniteIntFourGrowthBOneMin--\CtxGraniteIntFourGrowthBOneMax$\times$: weight precision does not shrink the
+attention work or the cache reads that grow with the context, so the INT4 advantage falls from
+\CtxGranitePrecGainOneKMin--\CtxGranitePrecGainOneKMax$\times$ at 1K to
+\CtxGranitePrecGainMaxKMin--\CtxGranitePrecGainMaxKMax$\times$ at \CtxGraniteMaxPrompt. Batching also helps
+less: batch~16 is \CtxBatchGainOneKMin--\CtxBatchGainOneKMax$\times$ cheaper than batch~1 at 1K prompts but only
+\CtxBatchGainEightKMin--\CtxBatchGainEightKMax$\times$ at 8K, and memory ends batching early: in BF16 batch~64 fits
+only up to \CtxBfOneSixMaxPromptBSixFour{} prompts and batch~16 up to \CtxBfOneSixMaxPromptBOneSix{} (INT4 with an FP8
+cache: \CtxIntFourMaxPromptBSixFour{} and \CtxIntFourMaxPromptBOneSix). Short prompts work the other way: at batch~64,
+128-token prompts cost \CtxShortPromptBSixFourMin--\CtxShortPromptBSixFourMax$\times$ the 1K value. Prefill energy per
+prompt token is lowest around \CtxPrefillMinLenASixZeroZeroZero{} tokens and is
+\CtxPrefillMaxOverMinASixZeroZeroZero$\times$ (A6000) to \CtxPrefillMaxOverMinLFourZeros$\times$ (L40S) higher at
+\CtxGraniteMaxPrompt, the quadratic attention cost. For Llama-3-8B (4K at most), the growth from 1K to 4K at batch~1 is
+\CtxLlamaBfOneSixGrowthBOneMin--\CtxLlamaBfOneSixGrowthBOneMax$\times$ in BF16.
