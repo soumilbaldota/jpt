@@ -301,3 +301,18 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
   metered); (2) submit E11; (3) `python -m jpt.analyze`, look at ext figures; (4) paper: new sections
   (workload sensitivity E7/E8/E9 + SLO, TP/MoE, TDP audit in Q2, WaferLLM 4K matched cell), limitations
   update, macros via jpt.paper; (5) README + checkpoint; Shapley table formatting fix (tuples) still open.
+
+### 2026-10-19 18:45 — CP10: extension jobs running; paper has TDP audit + latency targets
+* E11 submitted after the staging test passed: A6000 13551443-44, L40S 13551445-46 (--mem=96G).
+* Running at 18:30: E7 A6000 granite-bf16 (13551261) + all four E7 L40S; E8 A6000 x2; E9 A6000 x4 + L40S x1.
+  Queued: E7 A6000 13551262-64, E8 L40S, E9 L40S x3, E10 13551281, E11. All runs so far valid
+  (trace/counter <= 0.43%). Two E9 servers on ins089 hit the 1500 s startup timeout once (cold start
+  under GPFS load; retried fine, failure records kept; the retry overwrote the vLLM log of the failed start).
+* Paper (commit 96176bb): `src/jpt/paper_ext.py` (macros/tables from results/analysis/ext, guarded so
+  the paper builds with partial data); Q2 now has the measured TDP audit (tab:tdp) and the
+  L40S rows rescaled to measured power; new `sections/results_ext.tex` with "Latency targets" (tab:slo).
+* User invoked /google-workspace without a request; asked what they want (Sheet of the worksheet?
+  Doc of the paper?). No answer yet.
+* Next: when E7/E8/E9 groups complete -> analysis, look at ext figures, add E7/E8/E9 macros to
+  paper_ext.py and text to results_ext.tex (context, output length, open loop incl. open-loop latency
+  targets, WaferLLM 4K matched cell in Q2); then E10/E11; limitations + abstract update.

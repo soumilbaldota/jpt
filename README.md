@@ -7,7 +7,7 @@ Separating hardware, precision and batching in LLM inference energy
 
 ## Current state
 
-_Updated 2026-10-19 (CP8; details in CLAUDE.md). All measurement is finished; no jobs are queued._
+_Updated 2026-10-19 (CP10; details in CLAUDE.md). Main grid finished; extensions E7–E11 running._
 
 | stage | status |
 |---|---|
@@ -19,7 +19,12 @@ _Updated 2026-10-19 (CP8; details in CLAUDE.md). All measurement is finished; no
 | E6 L4-sized memory budget | complete (A6000, both models) |
 | E4 accuracy | complete: 8 (model, precision, GPU) rows × 4 tasks |
 | Q2, analysis, paper | done; `bash paper/build.sh` regenerates everything (`paper/main.pdf`, 9 pages) |
-| **Open (human)** | verify the 21 published figures in `literature/published_figures.csv` (`status=entered` → `verified`) |
+| **Open (human)** | verify the 21 published figures in `literature/published_figures.csv` (`status=entered` → `verified`); worksheet: `literature/VERIFY.md` |
+| E7 context length (128 → 64K prompt tokens) | running (A6000, L40S); `configs/e7_context.yaml` |
+| E8 output length (128 → 4K) | running; `configs/e8_output.yaml` |
+| E9 open-loop Poisson arrivals + latency | running; `configs/e9_openloop.yaml` |
+| E10 tensor parallel (2 × A6000) / E11 MoE (Qwen3-30B-A3B) | queued; `configs/e10_tp.yaml`, `configs/e11_moe.yaml` |
+| Latency targets, TDP audit | done (from E3); in the paper (Sec. "Latency targets", Q2) |
 
 Headline (756 valid runs, 0 excluded): batching 1→64 cuts J/token by a median of 18.7×,
 precision by 2.31× (worst/best), GPU generation by 1.19×. Shapley split of the largest
