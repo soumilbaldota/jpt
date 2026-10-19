@@ -72,7 +72,9 @@ separate the weight effect from the KV effect.
 \emph{GPUs.} The proposal paired an L4 with an RTX A6000, but our cluster (Columbia
 Insomnia) has no L4. Measurement jobs therefore take whichever supported GPU is free and
 detect its type (RTX A6000, L40S, L40, H100 PCIe, RTX PRO 6000 Blackwell). One (GPU,
-model, precision) group always runs on a single board. The A6000 is the anchor for GPU
+model, precision) group always runs on a single board. In the time available, groups ran on the
+RTX A6000, L40S and L40 (\GpuList); RTX PRO 6000 and H100 workers were queued but never
+scheduled, and those cards appear only in the sensor tests. The A6000 is the anchor for GPU
 ratios. Server settings are pinned on every GPU: \texttt{max\_model\_len}\,=\,2{,}176,
 \texttt{max\_num\_seqs}\,=\,64, \texttt{max\_num\_batched\_tokens}\,=\,8{,}192, prefix caching
 off, and 90\% memory utilisation. Batches above a GPU's KV-cache capacity are skipped and
