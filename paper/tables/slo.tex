@@ -1,0 +1,17 @@
+\begin{table*}[t]\centering\small
+\caption{Lowest J/token whose p90 time per output token meets a 25\,ms or 50\,ms target, choosing the batch (closed loop, E3); in brackets the batch that achieves it; ``any'' = no target.}\label{tab:slo}
+\fitto{\textwidth}{%
+\begin{tabular}{llrrrrrr}
+\toprule
+GPU & Model & BF16 @25 & INT4 @25 & BF16 @50 & INT4 @50 & BF16 any & INT4 any \\
+\midrule
+RTX A6000 & Granite & -- & 0.216 (b28) & 0.441 (b28) & 0.172 (b64) & 0.293 & 0.172 \\
+RTX A6000 & Llama & 6.95 (b1) & 0.196 (b28) & 0.387 (b28) & 0.154 (b64) & 0.251 & 0.154 \\
+L40 & Granite & 6.47 (b1) & 0.190 (b28) & 0.422 (b28) & 0.146 (b64) & 0.283 & 0.146 \\
+L40 & Llama & 1.55 (b4) & 0.172 (b28) & 0.379 (b28) & 0.129 (b64) & 0.246 & 0.129 \\
+L40S & Granite & 6.32 (b1) & 0.192 (b28) & 0.391 (b28) & 0.144 (b64) & 0.267 & 0.144 \\
+L40S & Llama & 1.58 (b4) & 0.125 (b64) & 0.235 (b64) & 0.125 (b64) & 0.235 & 0.125 \\
+\bottomrule
+\end{tabular}
+}
+\end{table*}

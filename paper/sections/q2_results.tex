@@ -32,8 +32,17 @@ throughput by rated TDP for a 3B model. For \QTwoRatedAllAbove{} \QTwoRatedN{} o
 measured 8B value on the best GPU is higher (\QTwoRatedRatioMin--\QTwoRatedRatioMax$\times$),
 consistent with a model of 2.7$\times$ fewer parameters. The TDP assumption works the other way,
 inflating them (by up to $4.1\times$ according to ML.ENERGY~\cite{chung2025mlenergy}).
-Our A6000 is the exception that confirms the caveat: it does run at its rated power in every
-decode cell.
+We can measure how much for the cards we have (Table~\ref{tab:tdp}). The A6000 runs at
+\TdpASixZeroZeroZeroFracMinPct--\TdpASixZeroZeroZeroFracMaxPct\% of its rated power in every decode cell, so a
+TDP-based figure is accurate there. The L40S draws only
+\TdpLFourZerosFracMinPct--\TdpLFourZerosFracMaxPct\%, least at small batch, so TDP overstates its energy by up to
+\TdpLFourZerosOverstateMax$\times$. Replacing the 350\,W in the published L40S rows by the power our L40S
+draws in the matching cell (INT4 weights, 16-bit KV cache, same batch) lowers them to
+\QTwoRescaledNpNineLFourZerosBOne\,\Jt{} at batch~1 ($\times$\QTwoRescaledNpNineLFourZerosBOneFactor) and
+\QTwoRescaledNpNineLFourZerosBSixFour\,\Jt{} at batch~64 ($\times$\QTwoRescaledNpNineLFourZerosBSixFourFactor).
+This correction uses their throughput and our power, so it is an estimate, not a measurement.
+
+\IfFileExists{tables/tdp.tex}{\input{tables/tdp}}{}
 
 \emph{WaferLLM, single request.} At batch~1, the WSE-2's implied
 \QTwoWaferOneOneWseTwoDecodePub\,\Jt{} for Llama-3-8B is within
