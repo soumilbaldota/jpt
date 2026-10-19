@@ -36,6 +36,11 @@ def load_config(path: str | Path) -> dict:
 
 def checkpoint_path(cfg: dict, model: str, precision: str) -> str:
     """Local path that vLLM serves for (model, precision) (same rule as harness/src/config.rs)."""
+    st = (cfg["models"][model].get("stage") or {}).get(precision)
+    if st:
+        from .stage import stage_dir
+
+        return str(stage_dir(st["repo"], st["revision"]))
     ck = cfg["precisions"][precision]["checkpoint"]
     p = Path(cfg["models"][model]["path"] if ck == "base" else ck.format(model=model))
     return str(p if p.is_absolute() else ROOT / p)

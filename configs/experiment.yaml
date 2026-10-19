@@ -57,10 +57,17 @@ models:
     head_dim: 128
     max_context: 8192
   # E10/E11 only (not in grid.models): mixture of experts, 128 experts, 8 active per token.
+  # The project fileset is full, so the weights are staged per job on node-local disk
+  # (python -m jpt.stage; SHA-256 vs models/MANIFEST_staged.json). models/ holds config + tokenizer.
+  # FP8 and INT4 are Qwen's official checkpoints (block-wise FP8; GPTQ W4 g128), not our recipes.
   qwen3-30b-a3b:
     hf_id: Qwen/Qwen3-30B-A3B
     revision: ad44e777bcd18fa416d9da3bd8f70d33ebb85d39
     path: models/qwen3-30b-a3b
+    stage:
+      bf16: {repo: Qwen/Qwen3-30B-A3B, revision: ad44e777bcd18fa416d9da3bd8f70d33ebb85d39}
+      fp8: {repo: Qwen/Qwen3-30B-A3B-FP8, revision: d206ba732169f29bb77fbf80fc2c4b81d4d30782}
+      int4: {repo: Qwen/Qwen3-30B-A3B-GPTQ-Int4, revision: 9b534e4318b7ebc3c961a839f13eb18b1833f441}
     params_b: 30.5
     active_params_b: 3.3
     unquantized_params_b: 0.31   # embedding + lm_head (+ router gates) stay 16-bit
