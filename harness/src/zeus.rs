@@ -14,10 +14,11 @@ pub struct Zeus {
 }
 
 impl Zeus {
-    /// `python` is the serve venv interpreter; `gpu` is the CUDA index Zeus should meter.
-    pub fn spawn(python: &str, script: &str, gpu: usize) -> Result<Zeus> {
+    /// `python` is the serve venv interpreter; `gpus` are the CUDA indices Zeus should meter.
+    pub fn spawn(python: &str, script: &str, gpus: &[usize]) -> Result<Zeus> {
+        let list: Vec<String> = gpus.iter().map(|g| g.to_string()).collect();
         let mut child = Command::new(python)
-            .args(["-u", script, "--gpu", &gpu.to_string()])
+            .args(["-u", script, "--gpu", &list.join(",")])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())

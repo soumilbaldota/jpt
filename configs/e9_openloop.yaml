@@ -1,0 +1,19 @@
+# E9: open-loop (Poisson) arrivals of the main workload (1K prompt, 1K output). Offered load =
+# fraction of the closed-loop capacity at batch 64 (configs/openloop_rates.json, from the E3
+# summary). The server's batch is set by the load, not by us; latency targets are analysed on
+# these runs and on E3. 90 s warmup (> one request lifetime at batch 64); the measured window is
+# 180 s, longer at low load so that it holds >= 48 expected arrivals (640 s at 1/16 load).
+#   sbatch scripts/worker.sbatch --config configs/e9_openloop.yaml
+base: experiment.yaml
+experiment: e9
+grid:
+  models: [granite-3.3-8b, llama-3-8b]
+  precisions: [bf16, int4]
+  phases: [open]
+openloop:
+  loads: [0.0625, 0.125, 0.25, 0.5, 0.75, 0.9]
+  rates_file: configs/openloop_rates.json
+  warmup_s: 90
+  window_s: 180
+  min_window_arrivals: 48
+  max_drain_s: 900

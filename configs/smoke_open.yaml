@@ -1,0 +1,12 @@
+# Mock smoke test of open-loop arrivals (no rates file entry for the mock GPU: 20 req/s).
+base: smoke.yaml
+experiment: e9
+grid:
+  phases: [open]
+openloop:
+  loads: [0.25, 1.0]
+  rates_file: configs/openloop_rates.json
+  warmup_s: 0.2
+  window_s: 0.5
+  min_window_arrivals: 4
+  max_drain_s: 5

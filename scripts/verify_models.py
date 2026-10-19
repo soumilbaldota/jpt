@@ -1,4 +1,8 @@
-"""SHA-256 of every downloaded weight file vs. the hub's LFS hash; writes models/MANIFEST.json."""
+"""SHA-256 of every downloaded weight file vs. the hub's LFS hash; writes models/MANIFEST.json.
+
+    python3 scripts/verify_models.py                  # all models
+    python3 scripts/verify_models.py qwen3-30b-a3b    # only these; other entries are kept as they are
+"""
 import hashlib, json, pathlib, sys, urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -6,14 +10,21 @@ MODELS = {
     "granite-3.3-8b-instruct": ("ibm-granite/granite-3.3-8b-instruct", "51dd4bc2ade4059a6bd87649d68aa11e4fb2529b", None),
     # mirror; official repo id recorded for identity
     "meta-llama-3-8b": ("NousResearch/Meta-Llama-3-8B", "315b20096dc791d381d514deb5f8bd9c8d6d3061", "meta-llama/Meta-Llama-3-8B"),
+    # E11 MoE (30.5B total, 3.3B active); not gated
+    "qwen3-30b-a3b": ("Qwen/Qwen3-30B-A3B", "ad44e777bcd18fa416d9da3bd8f70d33ebb85d39", None),
 }
+ONLY = sys.argv[1:]
 
 def tree(repo, rev):
     with urllib.request.urlopen(f"https://huggingface.co/api/models/{repo}/tree/{rev}", timeout=60) as r:
         return {x["path"]: x for x in json.load(r)}
 
-manifest, ok = {}, True
+MANIFEST = ROOT / "models" / "MANIFEST.json"
+manifest = json.loads(MANIFEST.read_text()) if ONLY and MANIFEST.exists() else {}
+ok = True
 for key, (repo, rev, official) in MODELS.items():
+    if ONLY and key not in ONLY:
+        continue
     t = tree(repo, rev)
     files = {}
     for p in sorted((ROOT / "models" / key).glob("*")):
@@ -39,6 +50,6 @@ for key, (repo, rev, official) in MODELS.items():
                                              if n.endswith((".safetensors", ".json")))
         ok &= rec["official_git_oids_equal"]
     manifest[key] = rec
-(ROOT / "models" / "MANIFEST.json").write_text(json.dumps(manifest, indent=1))
+MANIFEST.write_text(json.dumps(manifest, indent=1))
 print("ALL OK" if ok else "VERIFICATION FAILED")
 sys.exit(0 if ok else 1)

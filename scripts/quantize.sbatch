@@ -10,7 +10,7 @@
 #SBATCH --exclude=ins082,ins058
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=96G
-#SBATCH --time=04:00:00
+#SBATCH --time=10:00:00
 #SBATCH --requeue
 #SBATCH --open-mode=append
 #SBATCH --output=results/logs/slurm/%x_%j.out

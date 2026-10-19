@@ -67,9 +67,10 @@ pub trait PowerSource: Send + Sync + 'static {
 
 // ------------------------------------------------------------------ NVML source
 
+/// One GPU, or the GPUs of one tensor-parallel server (E10): energy and power are summed.
 pub struct NvmlSource {
-    pub index: u32,
-    pub uuid: String,
+    pub indices: Vec<u32>,
+    pub uuids: Vec<String>,
     instant_ok: AtomicBool,
     /// Read the energy counter in trace samples (window edges always read it).
     pub trace_counter: bool,
@@ -103,65 +104,38 @@ pub fn resolve_index(cuda_index: usize) -> Result<u32> {
 
 impl NvmlSource {
     pub fn new(cuda_index: usize) -> Result<Self> {
-        let index = resolve_index(cuda_index)?;
-        let d = nvml()?.device_by_index(index).context("device handle")?;
-        let uuid = d.uuid()?;
-        d.total_energy_consumption().context("energy counter not supported on this GPU")?;
-        Ok(NvmlSource { index, uuid, instant_ok: AtomicBool::new(true), trace_counter: false })
+        Self::new_multi(&[cuda_index])
     }
 
-    fn dev(&self) -> nvml_wrapper::Device<'static> {
-        nvml().unwrap().device_by_index(self.index).expect("device handle")
-    }
-}
-
-fn nan_on_err<T: Into<f64>>(r: Result<T, nvml_wrapper::error::NvmlError>) -> f64 {
-    r.map(Into::into).unwrap_or(f64::NAN)
-}
-
-impl PowerSource for NvmlSource {
-    fn sample(&self) -> Sample {
-        let d = self.dev();
-        let t = now_s();
-        let power_w = nan_on_err(d.power_usage()) / 1000.0;
-        let mut power_instant_w = f64::NAN;
-        if self.instant_ok.load(Ordering::Relaxed) {
-            match d.field_values_for(&[FieldId(NVML_FI_DEV_POWER_INSTANT)]) {
-                Ok(v) => match v.into_iter().next().and_then(|s| s.ok()).map(|s| s.value) {
-                    Some(Ok(SampleValue::U32(x))) => power_instant_w = x as f64 / 1000.0,
-                    Some(Ok(SampleValue::U64(x))) => power_instant_w = x as f64 / 1000.0,
-                    _ => self.instant_ok.store(false, Ordering::Relaxed),
-                },
-                Err(_) => self.instant_ok.store(false, Ordering::Relaxed),
-            }
+    pub fn new_multi(cuda_indices: &[usize]) -> Result<Self> {
+        let (mut indices, mut uuids) = (vec![], vec![]);
+        for &ci in cuda_indices {
+            let index = resolve_index(ci)?;
+            anyhow::ensure!(!indices.contains(&index), "CUDA index {ci} maps to NVML index {index} twice (fewer GPUs than requested?)");
+            let d = nvml()?.device_by_index(index).context("device handle")?;
+            uuids.push(d.uuid()?);
+            d.total_energy_consumption().context("energy counter not supported on this GPU")?;
+            indices.push(index);
         }
-        Sample {
-            t,
-            power_w,
-            power_instant_w,
-            energy_mj: if self.trace_counter { d.total_energy_consumption().map(|e| e as f64).unwrap_or(f64::NAN) } else { f64::NAN },
-            sm_clock_mhz: nan_on_err(d.clock_info(Clock::SM)),
-            mem_clock_mhz: nan_on_err(d.clock_info(Clock::Memory)),
-            temp_c: nan_on_err(d.temperature(TemperatureSensor::Gpu)),
-            mem_used_gb: d.memory_info().map(|m| m.used as f64 / 1e9).unwrap_or(f64::NAN),
-            util_gpu: d.utilization_rates().map(|u| u.gpu as f64).unwrap_or(f64::NAN),
-        }
+        let s = NvmlSource { indices, uuids, instant_ok: AtomicBool::new(true), trace_counter: false };
+        let names: Vec<String> = s.devs().iter().map(|d| d.name().unwrap_or_default()).collect();
+        anyhow::ensure!(names.iter().all(|n| n == &names[0]), "mixed GPU types in one server: {names:?}");
+        Ok(s)
     }
 
-    fn counter_j(&self) -> f64 {
-        self.dev().total_energy_consumption().map(|e| e as f64 / 1000.0).unwrap_or(f64::NAN)
+    fn devs(&self) -> Vec<nvml_wrapper::Device<'static>> {
+        self.indices.iter().map(|&i| nvml().unwrap().device_by_index(i).expect("device handle")).collect()
     }
 
-    fn info(&self) -> Value {
+    fn device_info(&self, d: &nvml_wrapper::Device<'static>, index: u32, uuid: &str) -> Value {
         let n = nvml().unwrap();
-        let d = self.dev();
         let s = |r: Result<String, _>| r.map(Value::from).unwrap_or_else(|e: nvml_wrapper::error::NvmlError| format!("n/a ({e})").into());
         let u = |r: Result<u32, nvml_wrapper::error::NvmlError>| r.map(Value::from).unwrap_or(Value::Null);
         let cc = d.cuda_compute_capability().map(|c| format!("{}.{}", c.major, c.minor)).unwrap_or_default();
         json!({
-            "nvml_index": self.index,
+            "nvml_index": index,
             "name": s(d.name()),
-            "uuid": self.uuid,
+            "uuid": uuid,
             "driver": s(n.sys_driver_version()),
             "cuda_driver_version": n.sys_cuda_driver_version().ok(),
             "memory_total_gb": d.memory_info().map(|m| m.total as f64 / 1e9).ok(),
@@ -175,9 +149,82 @@ impl PowerSource for NvmlSource {
             "trace_counter": self.trace_counter,
         })
     }
+}
+
+fn nan_on_err<T: Into<f64>>(r: Result<T, nvml_wrapper::error::NvmlError>) -> f64 {
+    r.map(Into::into).unwrap_or(f64::NAN)
+}
+
+fn sample_one(d: &nvml_wrapper::Device<'static>, instant_ok: &AtomicBool, trace_counter: bool) -> Sample {
+    let t = now_s();
+    let power_w = nan_on_err(d.power_usage()) / 1000.0;
+    let mut power_instant_w = f64::NAN;
+    if instant_ok.load(Ordering::Relaxed) {
+        match d.field_values_for(&[FieldId(NVML_FI_DEV_POWER_INSTANT)]) {
+            Ok(v) => match v.into_iter().next().and_then(|s| s.ok()).map(|s| s.value) {
+                Some(Ok(SampleValue::U32(x))) => power_instant_w = x as f64 / 1000.0,
+                Some(Ok(SampleValue::U64(x))) => power_instant_w = x as f64 / 1000.0,
+                _ => instant_ok.store(false, Ordering::Relaxed),
+            },
+            Err(_) => instant_ok.store(false, Ordering::Relaxed),
+        }
+    }
+    Sample {
+        t,
+        power_w,
+        power_instant_w,
+        energy_mj: if trace_counter { d.total_energy_consumption().map(|e| e as f64).unwrap_or(f64::NAN) } else { f64::NAN },
+        sm_clock_mhz: nan_on_err(d.clock_info(Clock::SM)),
+        mem_clock_mhz: nan_on_err(d.clock_info(Clock::Memory)),
+        temp_c: nan_on_err(d.temperature(TemperatureSensor::Gpu)),
+        mem_used_gb: d.memory_info().map(|m| m.used as f64 / 1e9).unwrap_or(f64::NAN),
+        util_gpu: d.utilization_rates().map(|u| u.gpu as f64).unwrap_or(f64::NAN),
+    }
+}
+
+impl PowerSource for NvmlSource {
+    /// Several GPUs: power, energy and memory are summed; clocks and utilisation averaged;
+    /// temperature is the hottest board.
+    fn sample(&self) -> Sample {
+        let devs = self.devs();
+        let mut ss: Vec<Sample> = devs.iter().map(|d| sample_one(d, &self.instant_ok, self.trace_counter)).collect();
+        if ss.len() == 1 {
+            return ss.pop().unwrap();
+        }
+        let sum = |f: fn(&Sample) -> f64| ss.iter().map(f).sum::<f64>();
+        let avg = |f: fn(&Sample) -> f64| sum(f) / ss.len() as f64;
+        Sample {
+            t: ss[0].t,
+            power_w: sum(|x| x.power_w),
+            power_instant_w: sum(|x| x.power_instant_w),
+            energy_mj: sum(|x| x.energy_mj),
+            sm_clock_mhz: avg(|x| x.sm_clock_mhz),
+            mem_clock_mhz: avg(|x| x.mem_clock_mhz),
+            temp_c: ss.iter().map(|x| x.temp_c).fold(f64::NAN, f64::max),
+            mem_used_gb: sum(|x| x.mem_used_gb),
+            util_gpu: avg(|x| x.util_gpu),
+        }
+    }
+
+    fn counter_j(&self) -> f64 {
+        self.devs().iter().map(|d| d.total_energy_consumption().map(|e| e as f64 / 1000.0).unwrap_or(f64::NAN)).sum()
+    }
+
+    /// The first GPU's fields (memory_total_gb is per GPU); a TP server adds n_gpus + devices.
+    fn info(&self) -> Value {
+        let devs = self.devs();
+        let mut v = self.device_info(&devs[0], self.indices[0], &self.uuids[0]);
+        if devs.len() > 1 {
+            v["n_gpus"] = devs.len().into();
+            v["uuid"] = self.uuids.join(",").into();
+            v["devices"] = devs.iter().zip(&self.indices).zip(&self.uuids)
+                .map(|((d, &i), u)| self.device_info(d, i, u)).collect::<Vec<_>>().into();
+        }
+        v
+    }
 
     fn processes(&self) -> Vec<(u32, f64)> {
-        self.dev().running_compute_processes().unwrap_or_default().into_iter().map(|p| {
+        self.devs().iter().flat_map(|d| d.running_compute_processes().unwrap_or_default()).map(|p| {
             let gb = match p.used_gpu_memory { UsedGpuMemory::Used(b) => b as f64 / 1e9, _ => f64::NAN };
             (p.pid, gb)
         }).collect()

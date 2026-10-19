@@ -45,18 +45,29 @@ pub struct Measurement {
 pub struct Server {
     pub port: u16,
     pub gpu_memory_utilization: f64,
+    /// Clamped per model to `models.<m>.max_context` (E7 asks for more than Llama-3 has).
     pub max_model_len: u32,
     pub max_num_seqs: u32,
     pub max_num_batched_tokens: u32,
     pub startup_timeout_s: u64,
     #[serde(default)]
     pub extra_args: Vec<String>,
+    /// GPUs per server (E10). The meter sums every GPU the server uses.
+    #[serde(default = "one")]
+    pub tensor_parallel_size: u32,
+}
+
+fn one() -> u32 {
+    1
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Model {
     pub path: String,
     pub hf_id: String,
+    /// The model's trained context (config.json max_position_embeddings).
+    #[serde(default)]
+    pub max_context: Option<u32>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -86,10 +97,40 @@ pub struct Grid {
     pub phases: Vec<String>,
     pub skip_over_capacity: bool,
     pub include_capacity_point: bool,
+    /// (input, output) token pairs (E7/E8). Default: the workload's single pair.
+    #[serde(default)]
+    pub lengths: Option<Vec<[u32; 2]>>,
+}
+
+/// Open-loop (Poisson) arrivals, E9. Phase "open" runs one spec per load level.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct OpenLoop {
+    /// Offered load as a fraction of the closed-loop capacity (requests/s at the largest batch).
+    pub loads: Vec<f64>,
+    /// JSON {gpu: {model: {precision: requests_per_s}}} written by `python -m jpt.openloop`.
+    pub rates_file: String,
+    /// Arrivals run this long before the measured window opens (queue reaches steady state).
+    pub warmup_s: f64,
+    /// Minimum measured window; stretched at low rates to hold `min_window_arrivals` expected
+    /// arrivals (the window's token count is Poisson: CV ~ 1/sqrt(arrivals)).
+    pub window_s: f64,
+    #[serde(default)]
+    pub min_window_arrivals: f64,
+    /// After the window, arrivals continue until every request that arrived in it has finished.
+    pub max_drain_s: f64,
+}
+
+impl OpenLoop {
+    pub fn window_for(&self, rate_rps: f64) -> f64 {
+        self.window_s.max(self.min_window_arrivals / rate_rps)
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Config {
+    /// "grid" (E3, E5, E6: run ids without a prefix) or an extension tag such as "e7".
+    #[serde(default = "grid_tag")]
+    pub experiment: String,
     pub workload: Workload,
     pub measurement: Measurement,
     pub server: Server,
@@ -97,8 +138,23 @@ pub struct Config {
     pub precisions: BTreeMap<String, Precision>,
     pub gpus: BTreeMap<String, Gpu>,
     pub grid: Grid,
+    #[serde(default)]
+    pub openloop: Option<OpenLoop>,
     #[serde(skip)]
     pub path: String,
+}
+
+fn grid_tag() -> String {
+    "grid".into()
+}
+
+/// Experiment of a run id or group name: extensions start with "e<digits>__", the main
+/// grid's start with a GPU key.
+pub fn experiment_of(name: &str) -> &str {
+    match name.split_once("__") {
+        Some((t, _)) if t.len() > 1 && t.starts_with('e') && t[1..].chars().all(|c| c.is_ascii_digit()) => t,
+        _ => "grid",
+    }
 }
 
 fn merge(base: &mut Value, over: Value) {
@@ -145,6 +201,38 @@ impl Config {
         self.workload.input_len + self.workload.output_len
     }
 
+    /// Prefix of run ids, capacity files, claims and failure records ("" for the main grid).
+    pub fn exp_prefix(&self) -> String {
+        if self.experiment == "grid" { String::new() } else { format!("{}__", self.experiment) }
+    }
+
+    pub fn group_name(&self, gpu: &str, model: &str, precision: &str) -> String {
+        format!("{}{gpu}__{model}__{precision}", self.exp_prefix())
+    }
+
+    pub fn max_model_len(&self, model: &str) -> u32 {
+        let ctx = self.models.get(model).and_then(|m| m.max_context).unwrap_or(u32::MAX);
+        self.server.max_model_len.min(ctx)
+    }
+
+    /// (input, output) pairs this model can serve under the experiment's max_model_len.
+    pub fn length_pairs(&self, model: &str) -> Vec<(u32, u32)> {
+        let all = match &self.grid.lengths {
+            Some(v) => v.iter().map(|p| (p[0], p[1])).collect(),
+            None => vec![(self.workload.input_len, self.workload.output_len)],
+        };
+        let max = self.max_model_len(model);
+        all.into_iter().filter(|(i, o)| i + o <= max).collect()
+    }
+
+    /// Prompts per pool of `input_len`-token prompts: the grid's pool for prompts up to the
+    /// workload length, then a fixed token budget (64 prompts of 32K tokens, ...).
+    pub fn prompt_pool_size(&self, input_len: u32) -> u32 {
+        let w = &self.workload;
+        let budget = w.prompt_pool as u64 * w.input_len as u64;
+        ((budget / input_len as u64) as u32).clamp(16, w.prompt_pool)
+    }
+
     /// Local path vLLM serves for (model, precision).
     pub fn checkpoint_path(&self, model: &str, precision: &str) -> Result<PathBuf> {
         let m = self.models.get(model).with_context(|| format!("unknown model {model}"))?;
@@ -154,7 +242,7 @@ impl Config {
         Ok(if pb.is_absolute() { pb } else { root().join(pb) })
     }
 
-    pub fn server_args(&self, precision: &str, gpu_memory_total_gb: f64) -> Vec<String> {
+    pub fn server_args(&self, model: &str, precision: &str, gpu_memory_total_gb: f64) -> Vec<String> {
         let s = &self.server;
         let p = &self.precisions[precision];
         let util = match p.gpu_memory_gb {
@@ -162,11 +250,14 @@ impl Config {
             None => s.gpu_memory_utilization,
         };
         let mut a: Vec<String> = vec![
-            "--max-model-len".into(), s.max_model_len.to_string(),
+            "--max-model-len".into(), self.max_model_len(model).to_string(),
             "--max-num-seqs".into(), s.max_num_seqs.to_string(),
             "--max-num-batched-tokens".into(), s.max_num_batched_tokens.to_string(),
             "--gpu-memory-utilization".into(), format!("{util:.4}"),
         ];
+        if s.tensor_parallel_size > 1 {
+            a.extend(["--tensor-parallel-size".into(), s.tensor_parallel_size.to_string()]);
+        }
         a.extend(p.vllm_args.iter().cloned());
         a.extend(s.extra_args.iter().cloned());
         a
@@ -198,11 +289,23 @@ impl Config {
                 bail!("grid precision {p} not in precisions");
             }
         }
+        if self.experiment != "grid" && experiment_of(&self.exp_prefix()) != self.experiment {
+            bail!("experiment tag must be 'grid' or e<digits>, got {}", self.experiment);
+        }
+        if self.grid.phases.iter().any(|p| p == "open") && self.grid.phases.len() > 1 {
+            bail!("phase 'open' cannot be mixed with closed-loop phases in one experiment");
+        }
+        if self.experiment == "grid" && self.grid.lengths.is_some() {
+            bail!("grid.lengths needs an experiment tag (run ids of the main grid carry no lengths)");
+        }
+        if self.grid.phases.iter().any(|p| p == "open") && self.openloop.is_none() {
+            bail!("phase 'open' needs an openloop section");
+        }
         Ok(())
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RunSpec {
     pub gpu: String,
     pub model: String,
@@ -212,10 +315,24 @@ pub struct RunSpec {
     pub rep: u32,
     pub input_len: u32,
     pub output_len: u32,
+    #[serde(default = "grid_tag")]
+    pub exp: String,
+    /// Open loop only: offered load (fraction of capacity) and the Poisson rate it maps to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub load: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate_rps: Option<f64>,
 }
 
 impl RunSpec {
     pub fn new(cfg: &Config, gpu: &str, model: &str, precision: &str, phase: &str, batch: u32, rep: u32) -> Self {
+        Self::with_lengths(cfg, gpu, model, precision, phase, batch, rep, cfg.workload.input_len, cfg.workload.output_len)
+    }
+
+    /// `output_len` is the decode length; prefill runs always generate 1 token.
+    #[allow(clippy::too_many_arguments)]
+    pub fn with_lengths(cfg: &Config, gpu: &str, model: &str, precision: &str, phase: &str, batch: u32, rep: u32,
+                        input_len: u32, output_len: u32) -> Self {
         RunSpec {
             gpu: gpu.into(),
             model: model.into(),
@@ -223,13 +340,25 @@ impl RunSpec {
             phase: phase.into(),
             batch,
             rep,
-            input_len: cfg.workload.input_len,
-            output_len: if phase == "decode" { cfg.workload.output_len } else { 1 },
+            input_len,
+            output_len: if phase == "prefill" { 1 } else { output_len },
+            exp: cfg.experiment.clone(),
+            load: None,
+            rate_rps: None,
         }
     }
 
     pub fn run_id(&self) -> String {
-        format!("{}__{}__{}__{}__b{:03}__r{}", self.gpu, self.model, self.precision, self.phase, self.batch, self.rep)
+        let base = format!("{}__{}__{}__{}", self.gpu, self.model, self.precision, self.phase);
+        if self.exp == "grid" {
+            return format!("{base}__b{:03}__r{}", self.batch, self.rep);
+        }
+        match self.load {
+            // load in units of 1e-4 (1/32 -> l00313)
+            Some(l) => format!("{}__{base}__l{:05}__r{}", self.exp, (l * 1e4).round() as u32, self.rep),
+            None => format!("{}__{base}__b{:03}__i{:05}_o{:04}__r{}", self.exp, self.batch, self.input_len, self.output_len,
+                            self.rep),
+        }
     }
 
     pub fn to_json(&self) -> serde_json::Value {
@@ -240,9 +369,9 @@ impl RunSpec {
 }
 
 /// SplitMix64: a tiny, fully specified PRNG so the shuffle never depends on a crate version.
-struct SplitMix64(u64);
+pub struct SplitMix64(pub u64);
 impl SplitMix64 {
-    fn next(&mut self) -> u64 {
+    pub fn next(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -251,15 +380,27 @@ impl SplitMix64 {
     }
 }
 
-/// Batch order for one repetition, shuffled so thermal drift is not aliased onto batch size.
-pub fn batch_order(batches: &[u32], rep: u32) -> Vec<u32> {
-    let mut b = batches.to_vec();
+impl SplitMix64 {
+    /// Uniform in (0, 1].
+    pub fn unit(&mut self) -> f64 {
+        ((self.next() >> 11) as f64 + 1.0) / (1u64 << 53) as f64
+    }
+}
+
+/// Fisher-Yates with SplitMix64(1000 + rep).
+fn shuffled<T: Clone>(items: &[T], rep: u32) -> Vec<T> {
+    let mut b = items.to_vec();
     let mut rng = SplitMix64(1000 + rep as u64);
     for i in (1..b.len()).rev() {
         let j = (rng.next() % (i as u64 + 1)) as usize;
         b.swap(i, j);
     }
     b
+}
+
+/// Batch order for one repetition, shuffled so thermal drift is not aliased onto batch size.
+pub fn batch_order(batches: &[u32], rep: u32) -> Vec<u32> {
+    shuffled(batches, rep)
 }
 
 /// Split requested batches into (to_run, skipped_over_capacity); add the capacity point if asked.
@@ -285,6 +426,54 @@ pub fn group_specs(cfg: &Config, gpu: &str, model: &str, precision: &str, batche
             for ph in phases {
                 v.push(RunSpec::new(cfg, gpu, model, precision, ph, b, r));
             }
+        }
+    }
+    v
+}
+
+/// Closed-loop cells (batch, input, output) of a length sweep: every pair at every batch whose
+/// sequences fit in the KV cache (`kv_tokens`, None = no limit known). No capacity point:
+/// the sweep compares the same batches across lengths.
+pub fn sweep_cells(cfg: &Config, model: &str, batches: &[u32], kv_tokens: Option<u64>) -> (Vec<(u32, u32, u32)>, Vec<(u32, u32, u32)>) {
+    let (mut run, mut skipped) = (vec![], vec![]);
+    for (i, o) in cfg.length_pairs(model) {
+        for &b in batches {
+            let fits = kv_tokens.is_none_or(|t| b as u64 * (i + o) as u64 <= t) || !cfg.grid.skip_over_capacity;
+            if fits { run.push((b, i, o)) } else { skipped.push((b, i, o)) }
+        }
+    }
+    (run, skipped)
+}
+
+/// Runs of a length sweep in execution order: the cells are shuffled per repetition; a
+/// prefill run (input, 1 token) is added once per (batch, input).
+pub fn sweep_specs(cfg: &Config, gpu: &str, model: &str, precision: &str, cells: &[(u32, u32, u32)],
+                   phases: &[String], reps: u32) -> Vec<RunSpec> {
+    let mut v = vec![];
+    for r in 0..reps {
+        let mut prefilled = std::collections::HashSet::new();
+        for (b, i, o) in shuffled(cells, r) {
+            for ph in phases {
+                if ph == "prefill" && !prefilled.insert((b, i)) {
+                    continue;
+                }
+                v.push(RunSpec::with_lengths(cfg, gpu, model, precision, ph, b, r, i, o));
+            }
+        }
+    }
+    v
+}
+
+/// Open-loop runs: every load level per repetition (order shuffled per repetition).
+pub fn open_specs(cfg: &Config, gpu: &str, model: &str, precision: &str, capacity_rps: f64, reps: u32) -> Vec<RunSpec> {
+    let loads = cfg.openloop.as_ref().map(|o| o.loads.clone()).unwrap_or_default();
+    let mut v = vec![];
+    for r in 0..reps {
+        for l in shuffled(&loads, r) {
+            let mut s = RunSpec::new(cfg, gpu, model, precision, "open", 0, r);
+            s.load = Some(l);
+            s.rate_rps = Some(l * capacity_rps);
+            v.push(s);
         }
     }
     v
@@ -348,5 +537,97 @@ mod tests {
         assert_eq!(c.gpu_key_for("NVIDIA H100 PCIe").as_deref(), Some("h100"));
         assert_eq!(c.gpu_key_for("NVIDIA L4").as_deref(), Some("l4"));
         assert_eq!(c.gpu_key_for("Tesla V100"), None);
+    }
+
+    #[test]
+    fn experiment_tags() {
+        assert_eq!(experiment_of("e7__a6000__granite-3.3-8b__bf16__decode__b001__i00128_o1024__r0"), "e7");
+        assert_eq!(experiment_of("a6000__granite-3.3-8b__bf16__decode__b001__r0"), "grid");
+        assert_eq!(experiment_of("l40s__llama-3-8b__int4-kv16"), "grid");
+        assert_eq!(experiment_of("e__x"), "grid");
+        let mut c = cfg();
+        c.grid.lengths = Some(vec![[128, 1024]]);
+        assert!(c.validate().is_err(), "the main grid cannot carry lengths");
+        c.experiment = "ctx".into();
+        assert!(c.validate().is_err(), "tags are e<digits>");
+        c.experiment = "e7".into();
+        c.validate().unwrap();
+    }
+
+    #[test]
+    fn context_sweep_plan() {
+        let c = Config::load(root().join("configs/e7_context.yaml")).unwrap();
+        c.validate().unwrap();
+        assert_eq!(c.max_model_len("granite-3.3-8b"), 66560);
+        assert_eq!(c.max_model_len("llama-3-8b"), 8192);
+        assert_eq!(c.length_pairs("granite-3.3-8b").len(), 10);
+        assert_eq!(c.length_pairs("llama-3-8b").iter().map(|p| p.0).max(), Some(4096));
+        assert!(c.server_args("llama-3-8b", "bf16", 48.0).windows(2).any(|w| w[0] == "--max-model-len" && w[1] == "8192"));
+        // L40S Granite BF16 KV capacity (results/raw/capacity__l40s__granite-3.3-8b__bf16.json)
+        let (cells, skipped) = sweep_cells(&c, "granite-3.3-8b", &c.grid.batches, Some(152_928));
+        let max_in = |b: u32| cells.iter().filter(|x| x.0 == b).map(|x| x.1).max().unwrap();
+        assert_eq!((max_in(1), max_in(16), max_in(64)), (65536, 8192, 1024));
+        assert_eq!(cells.len() + skipped.len(), 30);
+        let specs = sweep_specs(&c, "l40s", "granite-3.3-8b", "bf16", &cells, &c.grid.phases, 3);
+        assert_eq!(specs.len(), 3 * 2 * cells.len()); // one prefill per (batch, input): inputs are distinct here
+        let ids: std::collections::HashSet<_> = specs.iter().map(|s| s.run_id()).collect();
+        assert_eq!(ids.len(), specs.len());
+        let d = specs.iter().find(|s| s.phase == "decode" && s.input_len == 4096 && s.batch == 16 && s.rep == 2).unwrap();
+        assert_eq!(d.run_id(), "e7__l40s__granite-3.3-8b__bf16__decode__b016__i04096_o1024__r2");
+        let pf = specs.iter().find(|s| s.phase == "prefill" && s.input_len == 65536).unwrap();
+        assert_eq!((pf.output_len, pf.batch), (1, 1));
+        // the shuffle differs by repetition, and resumption depends only on the capacity
+        let order = |r: u32| specs.iter().filter(|s| s.rep == r).map(|s| (s.batch, s.input_len)).collect::<Vec<_>>();
+        assert_ne!(order(0), order(1));
+        assert_eq!(sweep_specs(&c, "l40s", "granite-3.3-8b", "bf16", &cells, &c.grid.phases, 3), specs);
+    }
+
+    #[test]
+    fn output_sweep_shares_one_prefill_input() {
+        let c = Config::load(root().join("configs/e8_output.yaml")).unwrap();
+        let (cells, _) = sweep_cells(&c, "llama-3-8b", &c.grid.batches, None);
+        assert_eq!(cells.len(), 18);
+        let mut phases = c.grid.phases.clone();
+        phases.push("prefill".into());
+        let specs = sweep_specs(&c, "a6000", "llama-3-8b", "bf16", &cells, &phases, 1);
+        assert_eq!(specs.iter().filter(|s| s.phase == "prefill").count(), 3); // (b, 1024) for b in 1, 16, 64
+    }
+
+    #[test]
+    fn open_loop_plan() {
+        let c = Config::load(root().join("configs/e9_openloop.yaml")).unwrap();
+        c.validate().unwrap();
+        let specs = open_specs(&c, "a6000", "llama-3-8b", "bf16", 2.0, 3);
+        assert_eq!(specs.len(), 6 * 3);
+        let s = specs.iter().find(|s| s.load == Some(0.0625) && s.rep == 1).unwrap();
+        assert_eq!(s.run_id(), "e9__a6000__llama-3-8b__bf16__open__l00625__r1");
+        assert_eq!(s.rate_rps, Some(0.125));
+        let o = c.openloop.as_ref().unwrap();
+        assert_eq!(o.window_for(0.125), 384.0); // 48 arrivals at 0.125/s
+        assert_eq!(o.window_for(2.0), 180.0);
+        let ids: std::collections::HashSet<_> = specs.iter().map(|s| s.run_id()).collect();
+        assert_eq!(ids.len(), specs.len());
+        let mut bad = c.clone();
+        bad.grid.phases = vec!["open".into(), "decode".into()];
+        assert!(bad.validate().is_err());
+    }
+
+    #[test]
+    fn tensor_parallel_args() {
+        let c = Config::load(root().join("configs/e10_tp.yaml")).unwrap();
+        let a = c.server_args("qwen3-30b-a3b", "bf16", 48.0);
+        assert!(a.windows(2).any(|w| w[0] == "--tensor-parallel-size" && w[1] == "2"));
+        assert!(!cfg().server_args("llama-3-8b", "bf16", 48.0).contains(&"--tensor-parallel-size".to_string()));
+        // the main grid's arguments are unchanged (max_model_len 2,176)
+        assert!(cfg().server_args("granite-3.3-8b", "bf16", 48.0).windows(2).any(|w| w[0] == "--max-model-len" && w[1] == "2176"));
+    }
+
+    #[test]
+    fn prompt_pools() {
+        let c = cfg();
+        assert_eq!(c.prompt_pool_size(1024), 2048); // the main grid's pool
+        assert_eq!(c.prompt_pool_size(128), 2048);
+        assert_eq!(c.prompt_pool_size(65536), 32);
+        assert_eq!(c.prompt_pool_size(1 << 20), 16);
     }
 }

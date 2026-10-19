@@ -148,12 +148,15 @@ fn main() -> Result<()> {
     std::process::exit(code)
 }
 
+/// Groups of the config's experiment only (`--config configs/e7_context.yaml` for E7).
 fn status(cfg: &Config, out: &std::path::Path) -> Result<()> {
-    // (gpu, model, prec) -> [done decode, done prefill, agreement failures, not-ok requests]
+    // (gpu, model, prec) -> [done decode/open, done prefill, agreement failures, not-ok requests]
     let mut done: BTreeMap<(String, String, String), [usize; 4]> = BTreeMap::new();
+    let prefix = cfg.exp_prefix();
+    let mine = |name: &str| config::experiment_of(name) == cfg.experiment;
     for e in std::fs::read_dir(out.join("raw")).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().to_string();
-        if !name.ends_with(".json") || name.starts_with("capacity__") {
+        if !name.ends_with(".json") || name.starts_with("capacity__") || !mine(&name) {
             continue;
         }
         let Ok(v) = serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(e.path())?) else { continue };
@@ -161,17 +164,22 @@ fn status(cfg: &Config, out: &std::path::Path) -> Result<()> {
         let k = (s["gpu"].as_str().unwrap_or("").to_string(), s["model"].as_str().unwrap_or("").to_string(),
                  s["precision"].as_str().unwrap_or("").to_string());
         let d = done.entry(k).or_default();
-        d[if s["phase"] == "decode" { 0 } else { 1 }] += 1;
+        d[if s["phase"] == "prefill" { 1 } else { 0 }] += 1;
         if v["result"]["agreement_ok"] != true { d[2] += 1; }
         if v["result"]["all_requests_ok"] == false { d[3] += 1; }
     }
     let s = Sel::from_cfg(cfg);
+    println!("experiment {} ({})", cfg.experiment, cfg.path);
     println!("{:10} {:16} {:10} {:>9} {:>8} {:>8} {:>6} {:>8}  status", "gpu", "model", "precision", "decode", "prefill",
              "expected", "agree!", "req!ok");
     let mut keys: Vec<_> = done.keys().cloned().collect();
     for e in std::fs::read_dir(out.join("raw")).into_iter().flatten().flatten() {
         let n = e.file_name().to_string_lossy().to_string();
         if let Some(rest) = n.strip_prefix("capacity__").and_then(|r| r.strip_suffix(".json")) {
+            if !mine(rest) {
+                continue;
+            }
+            let rest = rest.strip_prefix(&prefix).unwrap_or(rest);
             let p: Vec<&str> = rest.split("__").collect();
             if p.len() == 3 { keys.push((p[0].into(), p[1].into(), p[2].into())); }
         }
@@ -182,7 +190,7 @@ fn status(cfg: &Config, out: &std::path::Path) -> Result<()> {
         let d = done.get(&k).copied().unwrap_or_default();
         let planned = grid::planned_runs(cfg, out, &k.0, &k.1, &k.2, &s).map(|v| v.len());
         let complete = grid::group_complete(cfg, out, &k.0, &k.1, &k.2, &s);
-        let fails = grid::failure_attempts(out, &k.0, &k.1, &k.2);
+        let fails = grid::failure_attempts(out, &cfg.group_name(&k.0, &k.1, &k.2));
         println!("{:10} {:16} {:10} {:>9} {:>8} {:>8} {:>6} {:>8}  {}{}", k.0, k.1, k.2, d[0], d[1],
                  planned.map(|x| x.to_string()).unwrap_or("?".into()), d[2], d[3],
                  if complete { "complete" } else { "incomplete" }, if fails > 0 { format!(" ({fails} failure records)") } else { String::new() });

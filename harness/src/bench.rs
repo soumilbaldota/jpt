@@ -3,12 +3,14 @@
 //! closed-loop window (>= min_duration, whole requests only) -> cooldown.
 //! Writes results/raw/<run_id>.json (atomically) and results/traces/<run_id>.csv.gz.
 //! The JSON schema is the one src/jpt/analyze.py reads.
+//! Open-loop runs (E9): idle -> Poisson arrivals (warmup, fixed measured window, drain) -> cooldown.
 
-use crate::client::{Backend, LoadParams, NoHooks, PromptPool, WindowHooks, run_load};
+use crate::client::{Backend, LoadParams, NoHooks, OpenParams, PromptPool, RequestRecord, WindowHooks, run_load, run_open,
+                    tokens_in_window};
 use crate::config::{Config, RunSpec};
 use crate::meter::{Meter, Window};
 use crate::metrics::{mean, pct, time_weighted_concurrency};
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -172,6 +174,111 @@ pub async fn run_one<B: Backend>(spec: &RunSpec, cfg: &Config, backend: &B, mete
     }
     let rec = clean(rec);
     // trace first: a JSON file is the "run finished" marker for resumption
+    meter.save_trace(&out_dir.join("traces").join(format!("{}.csv.gz", spec.run_id())), ts)?;
+    write_json_atomic(&out_dir.join("raw").join(format!("{}.json", spec.run_id())), &rec)?;
+    Ok(rec)
+}
+
+fn request_json(recs: &[RequestRecord], ts: f64) -> Vec<Value> {
+    recs.iter().map(|r| {
+        let mut v = serde_json::to_value(r).unwrap();
+        for k in ["t_send", "t_first", "t_last"] {
+            if let Some(x) = v[k].as_f64() { v[k] = (x - ts).into(); }
+        }
+        v
+    }).collect()
+}
+
+/// One open-loop run at `spec.rate_rps`. J/output-token = window energy / tokens emitted in
+/// the window (by token timestamps); latency statistics are over requests that arrived in it.
+pub async fn run_open_one<B: Backend>(spec: &RunSpec, cfg: &Config, backend: &B, meter: &mut Meter, pool: &PromptPool,
+                                      context: &Value, out_dir: &Path) -> Result<Value> {
+    let m = &cfg.measurement;
+    let o = cfg.openloop.as_ref().context("open-loop run without an openloop config")?;
+    let rate = spec.rate_rps.context("open-loop spec without a rate")?;
+    meter.reset_trace();
+    let started_at = chrono::Local::now().to_rfc3339();
+    let mut timeline = Map::new();
+
+    let mut w_idle = meter.begin("idle");
+    tokio::time::sleep(Duration::from_secs_f64(m.idle_s)).await;
+    meter.end(&mut w_idle);
+    let idle = meter.summarize(&w_idle);
+
+    // seed fixed by (workload seed, rep, load): the same arrival times on every GPU
+    let seed = cfg.workload.seed ^ (0x0b5e_0000_0000 + spec.rep as u64 * 100_000 + (spec.load.unwrap_or(0.0) * 1e4).round() as u64);
+    let op = OpenParams { rate_rps: rate, max_tokens: spec.output_len, warmup_s: o.warmup_s, window_s: o.window_for(rate),
+                          max_drain_s: o.max_drain_s, seed, scrape_interval_s: 1.0 };
+    let mut hooks = EnergyHooks { meter, w: None };
+    let lr = run_open(backend, pool, &op, &mut hooks).await?;
+    let w = hooks.w.take().context("measured window never opened")?;
+    let meter = hooks.meter;
+    let energy = meter.summarize(&w);
+    let (ts, te) = (lr.t_start, lr.t_end);
+    tokio::time::sleep(Duration::from_secs_f64(m.cooldown_s)).await;
+    for (k, (a, b)) in [("idle", (w_idle.t0, w_idle.t1)), ("warmup", (lr.t_arrivals, ts)), ("run", (ts, te)),
+                        ("drain", (te, lr.t_drained))] {
+        timeline.insert(k.into(), json!([a - ts, b - ts]));
+    }
+
+    let recs = &lr.records;
+    let (out_tok, in_tok) = tokens_in_window(recs, ts, te);
+    let win: Vec<&RequestRecord> = recs.iter().filter(|r| r.t_send >= ts && r.t_send <= te).collect();
+    let dur = f(&energy, "duration_s");
+    let e = f(&energy, "energy_j");
+    let p_idle = f(&idle, "mean_power_w");
+    let e_active = e - p_idle * dur;
+    let ttft: Vec<f64> = win.iter().filter_map(|r| r.ttft()).collect();
+    let tpot: Vec<f64> = win.iter().filter_map(|r| r.tpot()).collect();
+    let e2e: Vec<f64> = win.iter().filter_map(|r| r.t_last.map(|t| t - r.t_send)).collect();
+    let tvc = f(&energy, "trace_vs_counter");
+    let result = json!({
+        "n_requests": win.len(),
+        "n_requests_total": recs.len(),
+        "n_aborted_after_window": lr.aborted,
+        "drain_timeout": lr.drain_timeout,
+        "drain_s": lr.t_drained - te,
+        "offered_rps": rate,
+        "arrived_rps": win.len() as f64 / dur,
+        "input_tokens": in_tok,
+        "output_tokens": out_tok,
+        "all_requests_ok": win.iter().all(|r| r.ok) && !lr.drain_timeout,
+        "idle_power_w": p_idle,
+        "idle_trace_vs_counter": f(&idle, "trace_vs_counter"),
+        "energy_idle_sub_j": e_active,
+        "j_per_output_token": e / out_tok as f64,
+        "j_per_output_token_idle_sub": e_active / out_tok as f64,
+        "j_per_request": e / win.len() as f64,
+        "j_per_input_token": e / in_tok as f64,
+        "output_tok_per_s": out_tok as f64 / dur,
+        "total_tok_per_s": (out_tok + in_tok) as f64 / dur,
+        "tok_per_j": out_tok as f64 / e,
+        "ttft_mean_s": mean(&ttft), "ttft_p50_s": pct(&ttft, 50.0), "ttft_p90_s": pct(&ttft, 90.0), "ttft_p99_s": pct(&ttft, 99.0),
+        "tpot_mean_s": mean(&tpot), "tpot_p50_s": pct(&tpot, 50.0), "tpot_p90_s": pct(&tpot, 90.0), "tpot_p99_s": pct(&tpot, 99.0),
+        "e2e_p50_s": pct(&e2e, 50.0), "e2e_p90_s": pct(&e2e, 90.0),
+        "effective_concurrency": time_weighted_concurrency(
+            &recs.iter().map(|r| (r.t_send, r.t_last.unwrap_or(r.t_send))).collect::<Vec<_>>(), ts, te),
+        "agreement_ok": tvc.is_finite() && tvc <= m.agreement_tolerance,
+        "short_run": dur < 0.95 * o.window_for(rate),
+        "seed": seed,
+    });
+    let mut rec = json!({
+        "spec": spec.to_json(),
+        "started_at": started_at,
+        "config_file": cfg.path,
+        "measurement_cfg": m,
+        "openloop_cfg": o,
+        "energy": energy,
+        "idle": idle,
+        "result": result,
+        "vllm_metrics": summarize_vllm_metrics(&lr.metric_samples, ts, te),
+        "timeline": timeline,
+        "requests": request_json(recs, ts),
+    });
+    for (k, v) in context.as_object().cloned().unwrap_or_default() {
+        rec[k] = v;
+    }
+    let rec = clean(rec);
     meter.save_trace(&out_dir.join("traces").join(format!("{}.csv.gz", spec.run_id())), ts)?;
     write_json_atomic(&out_dir.join("raw").join(format!("{}.json", spec.run_id())), &rec)?;
     Ok(rec)
