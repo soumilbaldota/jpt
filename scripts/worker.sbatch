@@ -27,5 +27,5 @@ nvidia-smi --query-gpu=name,uuid,driver_version,power.limit --format=csv
 # checkpoints served from node-local disk (E10/E11 MoE): download + verify before claiming groups
 cfg=configs/experiment.yaml; prev=""
 for a in "$@"; do [ "$prev" = "--config" ] && cfg="$a"; prev="$a"; done
-"$JPT_PY" -m jpt.stage --config "$cfg"
+"$JPT_PY" -m jpt.stage --config "$cfg" || echo "== staging failed: groups without a checkpoint are skipped"
 exec harness/target/release/jpt worker "$@"
