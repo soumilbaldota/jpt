@@ -1,0 +1,17 @@
+\subsection{Latency targets}
+\label{sec:slo}
+The factor ratios above let us pick any batch. A service with a latency target cannot: larger
+batches raise the time per output token (Fig.~\ref{fig:tradeoff}). Table~\ref{tab:slo} gives the
+lowest \Jt{} whose p90 time per output token (TPOT) meets a target, choosing the batch from the
+main grid. With a 50\,ms target, BF16 has to stop at a smaller batch than INT4 and pays
+\SloFiveZeroBfCostMedian$\times$ its unconstrained \Jt{} (median over GPU and model), so the
+BF16/INT4 ratio grows from \PrecisionAllMedian$\times$ (any latency) to \SloFiveZeroPrecRatioMedian$\times$
+(range \SloFiveZeroPrecRatioMin--\SloFiveZeroPrecRatioMax$\times$). With a 25\,ms target, BF16 meets the target only
+at batch~1 to~4, or not at all (\SloTwoFiveBfNone{} of \SloTwoFiveN{} GPU--model pairs), and pays
+\SloTwoFiveBfCostMedian$\times$ its unconstrained \Jt{}. INT4 still batches and stays within
+\SloTwoFiveIntCostMax$\times$ of its best, so precision separates the configurations by
+\SloTwoFivePrecRatioMin--\SloTwoFivePrecRatioMax$\times$ (median \SloTwoFivePrecRatioMedian$\times$). Under a tight
+latency target the levers stop being separable: lower precision buys a larger batch, and most of
+its energy benefit comes through that batch.
+
+\IfFileExists{tables/slo.tex}{\input{tables/slo}}{}
