@@ -91,6 +91,7 @@ def generate(an: Path, paper: Path, M: dict, macro_name, fmt, esc, table, model_
               "batch (closed loop, E3); in brackets the batch that achieves it; ``any'' = no target.", "tab:slo", wide=True)
 
     sweeps(ext, M, macro_name, fmt)
+    scaleout(ext, M, macro_name, fmt)
 
     # ---------------------------------------------------------------- figures
     (paper / "figures").mkdir(parents=True, exist_ok=True)
@@ -196,3 +197,29 @@ def sweeps(ext: Path, M: dict, macro_name, fmt):
         ok = opn[opn.tpot_p90_ms <= 25].groupby(g).j_per_output_token.min().unstack("precision")
         if {"bf16", "int4"} <= set(ok.columns):
             _range(M, "OpenSloTwoFivePrecRatio", (ok.bf16 / ok.int4).dropna(), fmt)
+
+
+def scaleout(ext: Path, M: dict, macro_name, fmt):
+    """E10 tensor parallelism and E11 MoE (cells with all repetitions only)."""
+    s = _read(ext / "summary.csv")
+    tp, moe = _read(ext / "e10_tp.csv"), _read(ext / "e11_moe.csv")
+    reps = s[s.phase == "decode"].groupby(["exp", "gpu", "model", "precision", "batch"]).n_reps.max() if not s.empty else None
+    if not tp.empty and reps is not None:
+        tp = tp[[reps.get(("e10", r.gpu, r.model, r.precision, r.batch), 0) >= 3 for r in tp.itertuples()]]
+        tp = tp.dropna(subset=["tp2_over_tp1"])
+        dense = tp[tp.model != "qwen3-30b-a3b"]
+        for b in (1, 64):
+            _range(M, macro_name("TpOverOne", "B", b), dense[dense.batch == b].tp2_over_tp1, fmt)
+        _range(M, "TpOverOneAll", dense.tp2_over_tp1, fmt)
+    if not moe.empty and reps is not None:
+        exp_of = lambda g: "e10" if "x" in g else "e11"  # noqa: E731
+        moe = moe[[reps.get((exp_of(r.gpu), r.gpu, "qwen3-30b-a3b", r.precision, r.batch), 0) >= 3 for r in moe.itertuples()]]
+        one = moe[~moe.gpu.str.contains("x")].dropna(subset=["moe_over_dense"])
+        for b in (1, 64):
+            _range(M, macro_name("MoeOverDense", "B", b), one[one.batch == b].moe_over_dense, fmt)
+        bg = one.pivot_table(index=["gpu", "precision"], columns="batch", values="j_moe")
+        dg = one.pivot_table(index=["gpu", "precision"], columns="batch", values="j_dense_llama")
+        if {1, 64} <= set(bg.columns):
+            _range(M, "MoeBatchGain", (bg[1] / bg[64]).dropna(), fmt)
+        if {1, 64} <= set(dg.columns):
+            _range(M, "DenseBatchGainSameCells", (dg[1] / dg[64]).dropna(), fmt)
