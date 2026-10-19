@@ -1,0 +1,50 @@
+{
+ "definition": "requests/s = mean(output_tok_per_s / output_len) over valid E3 decode runs at batch 64",
+ "created": "2026-10-19T16:11:10-04:00",
+ "source_runs_sha256": "7e7cf8cab4fbff274830b1085c7447be96861a16684f309e98c81bc3dee0a29d",
+ "n_source_runs": 72,
+ "rates": {
+  "a6000": {
+   "granite-3.3-8b": {
+    "bf16": 0.99471,
+    "fp8": 1.22594,
+    "int4": 1.68833,
+    "int4-kv16": 1.2926
+   },
+   "llama-3-8b": {
+    "bf16": 1.16349,
+    "fp8": 1.44385,
+    "int4": 1.89521,
+    "int4-kv16": 1.49784
+   }
+  },
+  "l40": {
+   "granite-3.3-8b": {
+    "bf16": 1.02507,
+    "fp8": 1.36292,
+    "int4": 2.00065,
+    "int4-kv16": 1.51507
+   },
+   "llama-3-8b": {
+    "bf16": 1.18471,
+    "fp8": 1.58501,
+    "int4": 2.26855,
+    "int4-kv16": 1.76489
+   }
+  },
+  "l40s": {
+   "granite-3.3-8b": {
+    "bf16": 1.14604,
+    "fp8": 1.44386,
+    "int4": 2.30229,
+    "int4-kv16": 1.67588
+   },
+   "llama-3-8b": {
+    "bf16": 1.32589,
+    "fp8": 1.6848,
+    "int4": 2.5239,
+    "int4-kv16": 1.97164
+   }
+  }
+ }
+}

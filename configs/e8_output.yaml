@@ -1,0 +1,14 @@
+# E8: output length. 1,024-token prompts, 2^7 ... 2^12 output tokens, batches 1, 16, 64 where
+# they fit. Decode only (prefill does not depend on the output length; E7 measures it).
+#   sbatch scripts/worker.sbatch --config configs/e8_output.yaml
+base: experiment.yaml
+experiment: e8
+server:
+  max_model_len: 5120            # 1,024 + 4,096
+grid:
+  models: [granite-3.3-8b, llama-3-8b]
+  precisions: [bf16]
+  batches: [1, 16, 64]
+  phases: [decode]
+  include_capacity_point: false
+  lengths: [[1024, 128], [1024, 256], [1024, 512], [1024, 1024], [1024, 2048], [1024, 4096]]

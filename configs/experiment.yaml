@@ -44,6 +44,7 @@ models:
     num_layers: 40
     num_kv_heads: 8
     head_dim: 128
+    max_context: 131072          # config.json max_position_embeddings
   llama-3-8b:
     hf_id: meta-llama/Meta-Llama-3-8B             # WaferLLM [11]
     # Served from the byte-identical ungated mirror NousResearch/Meta-Llama-3-8B (see CLAUDE.md)
@@ -54,6 +55,19 @@ models:
     num_layers: 32
     num_kv_heads: 8
     head_dim: 128
+    max_context: 8192
+  # E10/E11 only (not in grid.models): mixture of experts, 128 experts, 8 active per token.
+  qwen3-30b-a3b:
+    hf_id: Qwen/Qwen3-30B-A3B
+    revision: ad44e777bcd18fa416d9da3bd8f70d33ebb85d39
+    path: models/qwen3-30b-a3b
+    params_b: 30.5
+    active_params_b: 3.3
+    unquantized_params_b: 0.31   # embedding + lm_head (+ router gates) stay 16-bit
+    num_layers: 48
+    num_kv_heads: 4
+    head_dim: 128
+    max_context: 40960
 
 precisions:
   bf16:

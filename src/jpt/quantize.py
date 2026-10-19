@@ -6,6 +6,9 @@
 
 FP8_DYNAMIC needs no calibration data. W4A16 (GPTQ/AWQ) calibrates on
 UltraChat text; one GPU with >= 24 GB is enough (layers are processed sequentially).
+MoE models (E11, Qwen3-30B-A3B) are loaded with llm-compressor's linearized experts so every
+expert is quantized (and, for GPTQ, calibrated with all experts active); the router gates stay
+16-bit, like lm_head.
 The same checkpoint is served on both GPUs, so the kernel vLLM picks is the
 only difference between L4 and A6000 at a given precision.
 """
@@ -60,23 +63,31 @@ def main(argv=None):
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     tok = AutoTokenizer.from_pretrained(src)
-    model = AutoModelForCausalLM.from_pretrained(src, dtype=torch.bfloat16, device_map="auto")
+    moe = "num_experts" in json.loads((src / "config.json").read_text())
+    ignore = ["lm_head"] + (["re:.*mlp.gate$"] if moe else [])
+    if moe:
+        from llmcompressor.modeling.moe.linearize import load_quantizable_moe
+
+        with load_quantizable_moe():
+            model = AutoModelForCausalLM.from_pretrained(src, dtype=torch.bfloat16, device_map="auto")
+    else:
+        model = AutoModelForCausalLM.from_pretrained(src, dtype=torch.bfloat16, device_map="auto")
     t0 = time.time()
     if scheme == "FP8_DYNAMIC":
         from llmcompressor.modifiers.quantization import QuantizationModifier
 
-        recipe = QuantizationModifier(targets="Linear", scheme="FP8_DYNAMIC", ignore=["lm_head"])
+        recipe = QuantizationModifier(targets="Linear", scheme="FP8_DYNAMIC", ignore=ignore)
         oneshot(model=model, recipe=recipe)
     else:
         ds = calibration_set(tok, a.samples, a.seq_len)
         if a.method == "gptq":
             from llmcompressor.modifiers.quantization import GPTQModifier
 
-            recipe = GPTQModifier(targets="Linear", scheme="W4A16", ignore=["lm_head"])
+            recipe = GPTQModifier(targets="Linear", scheme="W4A16", ignore=ignore)
         else:
             from llmcompressor.modifiers.awq import AWQModifier
 
-            recipe = AWQModifier(targets="Linear", scheme="W4A16", ignore=["lm_head"])
+            recipe = AWQModifier(targets="Linear", scheme="W4A16", ignore=ignore)
         oneshot(model=model, dataset=ds, recipe=recipe, max_seq_length=a.seq_len,
                 num_calibration_samples=a.samples)
 
@@ -92,6 +103,7 @@ def main(argv=None):
         "source": mcfg["hf_id"], "source_path": str(src), "source_revision": mcfg.get("revision"), "scheme": scheme,
         "versions": {p: version(p) for p in ["llmcompressor", "compressed-tensors", "torch", "transformers"]},
         "gpu": torch.cuda.get_device_name(0), "method": a.method if scheme != "FP8_DYNAMIC" else "rtn",
+        "ignore": ignore, "moe_linearized": moe,
         "calibration": None if scheme == "FP8_DYNAMIC" else
         {"dataset": "HuggingFaceH4/ultrachat_200k", "samples": a.samples, "seq_len": a.seq_len},
         "minutes": (time.time() - t0) / 60}, indent=1))

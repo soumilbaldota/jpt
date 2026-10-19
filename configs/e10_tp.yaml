@@ -1,0 +1,12 @@
+# E10: tensor parallelism. The main grid's workload on one server spread over 2 GPUs of one node
+# (energy summed over both boards; GPU label "<gpu>x2"). Qwen3-30B-A3B in BF16 (61 GB) needs two
+# 48 GB cards, so its BF16 cells live here.
+#   sbatch --gres=gpu:2 --constraint=A6000 --cpus-per-task=8 --mem=96G scripts/worker.sbatch \
+#          --config configs/e10_tp.yaml --no-sensor
+base: experiment.yaml
+experiment: e10
+server:
+  tensor_parallel_size: 2
+grid:
+  models: [llama-3-8b, granite-3.3-8b, qwen3-30b-a3b]
+  precisions: [bf16]

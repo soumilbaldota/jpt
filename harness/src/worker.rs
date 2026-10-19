@@ -141,6 +141,8 @@ pub async fn worker_main(cfg: &Config, o: &WorkerOpts) -> Result<i32> {
 
     let prov = provenance(&meter);
     let mut ran = 0;
+    // groups this worker cannot run (e.g. no open-loop rate for this GPU): do not re-claim them
+    let mut skipped = std::collections::HashSet::new();
     'outer: loop {
         for (model, prec) in &o.groups {
             if let Some(left) = time_left_s() {
@@ -149,13 +151,14 @@ pub async fn worker_main(cfg: &Config, o: &WorkerOpts) -> Result<i32> {
                     break 'outer;
                 }
             }
-            if group_complete(cfg, &o.out, &gpu, model, prec, &o.sel) || failure_attempts(&o.out, &gpu, model, prec) >= 6 {
+            let name = cfg.group_name(&gpu, model, prec);
+            if skipped.contains(&name) || group_complete(cfg, &o.out, &gpu, model, prec, &o.sel)
+                || failure_attempts(&o.out, &name) >= 6 {
                 continue;
             }
             if !cfg.checkpoint_path(model, prec)?.join("config.json").exists() {
                 continue;
             }
-            let name = format!("{gpu}__{model}__{prec}");
             if !try_claim(&o.out, &name)? {
                 continue;
             }
@@ -166,7 +169,10 @@ pub async fn worker_main(cfg: &Config, o: &WorkerOpts) -> Result<i32> {
             match res? {
                 Outcome::Complete => log(&format!("{name}: complete")),
                 Outcome::Incomplete(n) => log(&format!("{name}: incomplete ({n} failures)")),
-                Outcome::Skipped(w) => log(&format!("{name}: skipped: {w}")),
+                Outcome::Skipped(w) => {
+                    log(&format!("{name}: skipped: {w}"));
+                    skipped.insert(name);
+                }
                 Outcome::Failed(w) => log(&format!("{name}: FAILED: {w}")),
             }
             continue 'outer; // rescan from the top (priority order)

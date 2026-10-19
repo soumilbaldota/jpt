@@ -1,0 +1,7 @@
+# Mock smoke test of the extension machinery (tests/test_harness_contract.py): a length sweep.
+base: smoke.yaml
+experiment: e7
+grid:
+  batches: [1, 4]
+  include_capacity_point: false
+  lengths: [[16, 8], [64, 8]]

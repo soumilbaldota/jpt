@@ -19,17 +19,18 @@ def send(obj):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--gpu", type=int, default=0)
+    ap.add_argument("--gpu", default="0", help="CUDA index, or a comma-separated list (tensor-parallel server)")
     a = ap.parse_args()
+    gpus = [int(g) for g in a.gpu.split(",")]
     try:
         from importlib.metadata import version
 
         from zeus.monitor import ZeusMonitor
 
         try:
-            mon = ZeusMonitor(gpu_indices=[a.gpu], cpu_indices=[])
+            mon = ZeusMonitor(gpu_indices=gpus, cpu_indices=[])
         except TypeError:
-            mon = ZeusMonitor(gpu_indices=[a.gpu])
+            mon = ZeusMonitor(gpu_indices=gpus)
         send({"ok": True, "zeus_version": version("zeus")})
     except Exception as e:  # the harness falls back to the raw NVML counter
         send({"ok": False, "error": f"{type(e).__name__}: {e}"})

@@ -1,0 +1,18 @@
+# E7: context length. Prompts of 2^7 ... 2^16 tokens (powers of 2), 1,024 output tokens, at
+# batches 1, 16 and 64 wherever every sequence fits in the KV cache (no capacity point, so the
+# same batches are compared across lengths). Llama-3-8B stops at 4K prompts (8,192-token context).
+# One server per (model, precision); its max_model_len (64K + 1K, clamped to the model's context)
+# is the only server setting that differs from the main grid, and the 1K/1K cells check that.
+#   sbatch scripts/worker.sbatch --config configs/e7_context.yaml
+base: experiment.yaml
+experiment: e7
+server:
+  max_model_len: 66560
+grid:
+  models: [granite-3.3-8b, llama-3-8b]
+  precisions: [bf16, int4]
+  batches: [1, 16, 64]
+  phases: [decode, prefill]
+  include_capacity_point: false
+  lengths: [[128, 1024], [256, 1024], [512, 1024], [1024, 1024], [2048, 1024], [4096, 1024],
+            [8192, 1024], [16384, 1024], [32768, 1024], [65536, 1024]]

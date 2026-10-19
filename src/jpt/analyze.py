@@ -51,7 +51,14 @@ METRICS = ["j_per_output_token", "j_per_output_token_idle_sub", "j_per_request",
 
 # ------------------------------------------------------------------ loading
 
+def experiment_of(name: str) -> str:
+    """Experiment of a run id / group name (same rule as harness/src/config.rs experiment_of)."""
+    t = name.split("__", 1)[0] if "__" in name else ""
+    return t if len(t) > 1 and t[0] == "e" and t[1:].isdigit() else "grid"
+
+
 def load_runs(results: Path) -> pd.DataFrame:
+    """Every run (all experiments; `exp` = "grid" for the main grid, E5 and E6)."""
     rows = []
     for f in sorted((results / "raw").glob("*.json")):
         if f.name.startswith("capacity__"):
@@ -74,6 +81,7 @@ def load_runs(results: Path) -> pd.DataFrame:
     df = pd.DataFrame(rows)
     if df.empty:
         return df
+    df["exp"] = df["exp"].fillna("grid") if "exp" in df else "grid"
     ok_req = df["all_requests_ok"].fillna(True).astype(bool) if "all_requests_ok" in df else True
     df["valid"] = df["agreement_ok"].fillna(False).astype(bool) & ok_req & ~df["short_run"].fillna(False).astype(bool)
     # INT4 (FP8 KV) uses FlashInfer attention: before the AOT kernel cache was installed, the A6000
@@ -100,8 +108,9 @@ def kernel_build_check(runs: pd.DataFrame, metric: str = "j_per_output_token") -
     return pd.DataFrame(rows)
 
 
-def load_capacity(results: Path) -> pd.DataFrame:
-    rows = [json.loads(f.read_text()) for f in sorted((results / "raw").glob("capacity__*.json"))]
+def load_capacity(results: Path, exp: str = "grid") -> pd.DataFrame:
+    rows = [json.loads(f.read_text()) for f in sorted((results / "raw").glob("capacity__*.json"))
+            if experiment_of(f.name[len("capacity__"):]) == exp]
     return pd.DataFrame([{k: r.get(k) for k in ["gpu", "model", "precision", "max_batch_fits", "skipped_batches"]}
                          for r in rows])
 
@@ -491,9 +500,18 @@ def main(argv=None):
     out = res / "analysis"
     (out / "figures").mkdir(parents=True, exist_ok=True)
 
-    runs = load_runs(res)
-    if runs.empty:
+    all_runs = load_runs(res)
+    if all_runs.empty:
         print(f"no runs in {res}/raw")
+        return
+    # Q1 (this module) uses the main grid; extensions E7-E11 are analysed by jpt.extensions
+    from . import extensions
+
+    runs = all_runs[all_runs.exp == "grid"]
+    runs = runs.drop(columns=[c for c in runs if runs[c].isna().all() and all_runs[c].notna().any()])
+    if runs.empty:
+        print(f"no main-grid runs in {res}/raw")
+        extensions.run(all_runs, res, out, a.metric)
         return
     runs.to_csv(out / "runs.csv", index=False)
     summ = summarize(runs)
@@ -578,6 +596,7 @@ def main(argv=None):
     ]
     (out / "report.md").write_text("\n".join(report))
     print(f"wrote {out}/report.md ({len(runs)} runs, {len(excluded)} excluded)")
+    extensions.run(all_runs, res, out, a.metric)
 
 
 if __name__ == "__main__":
