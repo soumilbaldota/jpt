@@ -274,3 +274,30 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
   boxes; pages rendered and checked. method.tex now says which GPUs ran. Commit b366302.
 * Next (human): verify the 21 rows of `literature/published_figures.csv` (`status=verified`); the
   Q2 table caption says they are unverified until then. After verifying, run `bash paper/build.sh`.
+
+### 2026-10-19 16:55 — CP9: extensions E7-E11 implemented; E7/E8/E9/E10 jobs queued
+* User asked (after review critique): context-length sweep (exponential, log-scale plot), broader
+  workloads (TP, MoE, long context, open-loop arrivals, latency targets), and to address "Q2 is
+  derived, not measured". WaferLLM/NorthPole cannot run on GPUs (hardware); we match workloads instead.
+* Harness (commits 61bd79e..): `experiment: e<N>` tag prefixes run ids/capacity/claims (main grid
+  unchanged, regression-checked); `grid.lengths` sweeps; per-model `max_context`; open loop
+  (`phase: open`, Poisson, window stretched to >=48 arrivals, drain); TP (`server.tensor_parallel_size`,
+  NVML/Zeus sum GPUs, label a6000x2); node-local staging (`python -m jpt.stage`) because
+  **/insomnia001/depts/edu fileset is FULL (5 TB quota; ~30 GB free after deleting a partial download)**.
+  Configs: e7_context, e8_output, e9_openloop (+configs/openloop_rates.json), e10_tp, e11_moe.
+  Qwen3-30B-A3B: BF16 (TP=2, E10), Qwen official FP8 / GPTQ-Int4 (E11); models/ keeps tokenizer only.
+* Analysis: `src/jpt/extensions.py` -> results/analysis/ext/ (tables, figures, report_ext.md, TDP audit,
+  SLO table, q2_matched). Early results from E3: A6000 draws 99-100% of TDP (TDP-based J/token accurate
+  there); L40S 67-95% (TDP overstates up to 1.5x). p90 TPOT <= 25 ms: BF16 often only at batch 1
+  (22-28x unconstrained J/token), INT4 still at batch 28-64.
+* Q2 worksheet: `python3 scripts/verify_sheet.py` -> literature/VERIFY.md (human verifies, rule 6).
+* Jobs: E7 A6000 13551261-64, L40S 13551265-68 (12 h); E9 A6000 13551269-72, L40S 13551273-76;
+  E8 A6000 13551277-78, L40S 13551279-80; E10 TP2 A6000 13551281 (stages Qwen BF16 61 GB).
+  E11 NOT yet submitted: `sbatch --mem=96G --constraint=A6000 scripts/worker.sbatch --config configs/e11_moe.yaml`
+  (x2, and x2 with --constraint=l40s). Check first that the INT4 staging test passed
+  (/local/jpt-stage-ssb2234 on ins072 had the 17 GB download; SHA check was running).
+* Next: (1) inspect first E7 runs (results/logs/slurm/jpt-worker_13551261.out; trace/counter, capacity,
+  long-context prefill), first E9 open-loop run (drain, tokens in window), E10 TP log (NCCL, both GPUs
+  metered); (2) submit E11; (3) `python -m jpt.analyze`, look at ext figures; (4) paper: new sections
+  (workload sensitivity E7/E8/E9 + SLO, TP/MoE, TDP audit in Q2, WaferLLM 4K matched cell), limitations
+  update, macros via jpt.paper; (5) README + checkpoint; Shapley table formatting fix (tuples) still open.

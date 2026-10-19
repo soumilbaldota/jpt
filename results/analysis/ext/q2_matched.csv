@@ -1,0 +1,3 @@
+published_id,system,published_j_per_token,our_cell,our_j_per_output_token,our_decode_only_j_per_token,ratio_ours_over_published,published_rescaled_to_measured_power,remaining_differences
+np9_l40s_b1,"NVIDIA L40S (1 card, vLLM 0.5.4, GPTQ Marlin)",1.45228,l40s int4-kv16 b1: measured power / TDP = 0.77,,,,1.1234566583934384,"their throughput (3B model, vLLM 0.5.4); only the power is replaced"
+np9_l40s_b64,"NVIDIA L40S (1 card, vLLM 0.5.4, GPTQ Marlin)",0.116589,l40s int4-kv16 b64: measured power / TDP = 0.93,,,,0.10860152627809336,"their throughput (3B model, vLLM 0.5.4); only the power is replaced"
