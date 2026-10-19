@@ -1,0 +1,19 @@
+\subsection{Open-loop arrivals (E9)}
+\label{sec:openloop}
+\begin{figure}[t]\centering
+\IfFileExists{figures/e9_openloop.png}{\includegraphics[width=\linewidth]{figures/e9_openloop.png}}{}
+\caption{Open-loop (Poisson) arrivals of the main workload. Top: \Jt{} vs.\ offered load
+(fraction of the batch-64 capacity measured in E3). Bottom: p90 time to first token.}
+\label{fig:openloop}
+\end{figure}
+A real service does not choose its batch: arrivals do. E9 offers Poisson traffic at
+\OpenLowLoad{} to \OpenHighLoad{} of each configuration's batch-64 capacity (Fig.~\ref{fig:openloop}).
+\Jt{} under open-loop load equals the closed-loop \Jt{} at the same realised concurrency (time-weighted
+number of requests in flight) within \OpenVsClosedPctMin{} to \OpenVsClosedPctMax\% (median
+\OpenVsClosedPctMedian\%), so the batch curves of Sec.~\ref{sec:q1} carry over once the batch is
+read as the average concurrency that the load produces. At \OpenLowLoad{} of capacity the server
+holds about one request at a time and \Jt{} is \OpenLowLoadPenaltyMin--\OpenLowLoadPenaltyMax$\times$ that at
+\OpenHighLoad{}, although the A6000 still draws \OpenLowLoadPowerASixZeroZeroZeroMin--\OpenLowLoadPowerASixZeroZeroZeroMax\,W.
+The p90 time to first token stays below \OpenTtftNinetyMaxS\,s up to \OpenHighLoad{} of capacity.
+For a deployment, utilisation is therefore the batching lever: the same hardware and precision
+cost an order of magnitude more per token at low load.

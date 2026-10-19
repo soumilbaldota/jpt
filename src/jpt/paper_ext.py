@@ -90,7 +90,109 @@ def generate(an: Path, paper: Path, M: dict, macro_name, fmt, esc, table, model_
               "llrrrrrr", "Lowest J/token whose p90 time per output token meets a 25\\,ms or 50\\,ms target, choosing the "
               "batch (closed loop, E3); in brackets the batch that achieves it; ``any'' = no target.", "tab:slo", wide=True)
 
+    sweeps(ext, M, macro_name, fmt)
+
     # ---------------------------------------------------------------- figures
     (paper / "figures").mkdir(parents=True, exist_ok=True)
     for f in (ext / "figures").glob("*.png"):
         shutil.copy(f, paper / "figures" / f.name)
+
+
+def _tok(n) -> str:
+    """Token count as written in the text: 512, 1K, 64K."""
+    n = int(n)
+    return f"{n // 1024}K" if n >= 1024 else str(n)
+
+
+def _ratio(t: pd.DataFrame, keys: list[str], col: str, num, den, value: str) -> pd.Series:
+    """t[value] at col == num divided by t[value] at col == den, per `keys` (both present)."""
+    a = t[t[col] == num].set_index(keys)[value]
+    b = t[t[col] == den].set_index(keys)[value]
+    return (a / b).dropna()
+
+
+def _range(M: dict, k: str, s: pd.Series, fmt, digits=3):
+    if len(s):
+        M[k + "Min"], M[k + "Max"], M[k + "Median"] = fmt(s.min(), digits), fmt(s.max(), digits), fmt(s.median(), digits)
+        M[k + "N"] = str(len(s))
+
+
+def sweeps(ext: Path, M: dict, macro_name, fmt):
+    """E7 context length, E8 output length, E9 open loop (only cells with all repetitions in)."""
+    ctx, out, opn = _read(ext / "e7_context.csv"), _read(ext / "e8_output.csv"), _read(ext / "e9_openloop.csv")
+    full = lambda t: t[t.n_reps >= 3] if not t.empty else t  # noqa: E731
+    ctx, out, opn = full(ctx), full(out), full(opn)
+    if not ctx.empty:
+        g = ["gpu", "model", "precision"]
+        b1 = ctx[ctx.batch == 1]
+        # growth of J/output-token from 1K prompts to the longest prompt the model allows, batch 1
+        longest = b1.groupby("model").input_len.max()
+        for (gpu, model, prec), t in b1.groupby(g):
+            L = longest[model]
+            r = _ratio(t, g, "input_len", L, 1024, "j_per_output_token")
+            if len(r):
+                M[macro_name("Ctx", model.split("-")[0], prec, gpu, "GrowthBOne")] = fmt(r.iloc[0], 3)
+            r = _ratio(t, g, "input_len", L, 1024, "prefill_j_per_prompt_token")
+            if len(r):
+                M[macro_name("Ctx", model.split("-")[0], prec, gpu, "PrefillGrowth")] = fmt(r.iloc[0], 3)
+        for model, L in longest.items():
+            M[macro_name("Ctx", model.split("-")[0], "MaxPrompt")] = _tok(L)
+            for prec in ("bf16", "int4"):
+                _range(M, macro_name("Ctx", model.split("-")[0], prec, "GrowthBOne"),
+                       _ratio(b1[(b1.model == model) & (b1.precision == prec)], g, "input_len", L, 1024, "j_per_output_token"), fmt)
+            # precision gain (BF16 / INT4) at 1K and at the longest prompt, batch 1
+            for Lx, tag in ((1024, "OneK"), (L, "MaxK")):
+                x = b1[(b1.model == model) & (b1.input_len == Lx)].pivot_table(index="gpu", columns="precision",
+                                                                               values="j_per_output_token")
+                if {"bf16", "int4"} <= set(x.columns):
+                    _range(M, macro_name("Ctx", model.split("-")[0], "PrecGain", tag), (x.bf16 / x.int4).dropna(), fmt)
+        # batch 64 with short prompts vs 1K; batch 16 with 8K prompts vs 1K (Granite)
+        _range(M, "CtxShortPromptBSixFour", _ratio(ctx[ctx.batch == 64], g, "input_len", 128, 1024, "j_per_output_token"), fmt)
+        _range(M, "CtxEightKBOneSix", _ratio(ctx[ctx.batch == 16], g, "input_len", 8192, 1024, "j_per_output_token"), fmt)
+        # how much batching helps at 1K vs at 8K prompts (J at batch 1 / J at batch 16)
+        for Lx, tag in ((1024, "OneK"), (8192, "EightK")):
+            x = ctx[ctx.input_len == Lx].pivot_table(index=g, columns="batch", values="j_per_output_token")
+            if {1, 16} <= set(x.columns):
+                _range(M, macro_name("CtxBatchGain", tag), (x[1] / x[16]).dropna(), fmt)
+        # longest prompt that still fits at each batch
+        for (prec, b), t in ctx.groupby(["precision", "batch"]):
+            if b > 1:
+                M[macro_name("Ctx", prec, "MaxPromptB", b)] = _tok(t.input_len.max())
+        # prefill J per prompt token: cheapest length and the cost at 64K relative to it (Granite BF16, batch 1)
+        pf = b1[(b1.model == "granite-3.3-8b") & (b1.precision == "bf16")].dropna(subset=["prefill_j_per_prompt_token"])
+        for gpu, t in pf.groupby("gpu"):
+            lo = t.loc[t.prefill_j_per_prompt_token.idxmin()]
+            hi = t[t.input_len == t.input_len.max()].prefill_j_per_prompt_token
+            M[macro_name("CtxPrefillMinLen", gpu)] = _tok(lo.input_len)
+            if len(hi):
+                M[macro_name("CtxPrefillMaxOverMin", gpu)] = fmt(hi.iloc[0] / lo.prefill_j_per_prompt_token, 3)
+        # WaferLLM-matched cell: Llama-3-8B BF16, batch 1, 4K prompt
+        w = b1[(b1.model == "llama-3-8b") & (b1.precision == "bf16") & (b1.input_len == 4096)]
+        for r in w.itertuples():
+            M[macro_name("WaferMatched", r.gpu, "J")] = fmt(r.j_per_output_token, 3)
+            M[macro_name("WaferMatched", r.gpu, "DecodeOnlyJ")] = fmt(r.decode_only_j_per_output_token, 3)
+    if not out.empty:
+        g = ["gpu", "model", "precision"]
+        b1 = out[out.batch == 1]
+        dev = b1.groupby(g).j_per_output_token.apply(lambda s: (s / s.median() - 1).abs().max())
+        if len(dev):
+            M["OutLenBOneMaxDevPct"] = fmt(100 * dev.max(), 2)
+        _range(M, "OutLenShortBSixFour", _ratio(out[out.batch == 64], g, "output_len", 128, 1024, "j_per_output_token"), fmt)
+        _range(M, "OutLenLongBOneSix", _ratio(out[out.batch == 16], g, "output_len", 4096, 1024, "j_per_output_token"), fmt)
+        _range(M, "OutLenShortBOneSix", _ratio(out[out.batch == 16], g, "output_len", 128, 1024, "j_per_output_token"), fmt)
+    if not opn.empty:
+        g = ["gpu", "model", "precision"]
+        dev = 100 * (opn.open_over_closed - 1)
+        _range(M, "OpenVsClosedPct", dev.dropna(), lambda x, d: f"{x:+.0f}")
+        lo_load, hi_load = opn.load.min(), opn.load.max()
+        M["OpenLowLoad"], M["OpenHighLoad"] = f"{lo_load:g}", f"{hi_load:g}"
+        _range(M, "OpenLowLoadPenalty", _ratio(opn, g, "load", lo_load, hi_load, "j_per_output_token"), fmt)
+        for gpu, t in opn[opn.load == lo_load].groupby("gpu"):
+            M[macro_name("OpenLowLoadPower", gpu, "Min")] = fmt(t.mean_power_w.min(), 3)
+            M[macro_name("OpenLowLoadPower", gpu, "Max")] = fmt(t.mean_power_w.max(), 3)
+            M[macro_name("OpenLowLoadConc", gpu, "Max")] = fmt(t.effective_concurrency.max(), 2)
+        M["OpenTtftNinetyMaxS"] = fmt(opn.ttft_p90_s.max(), 2)
+        # open-loop latency target: lowest J/token over loads with p90 TPOT <= 25 ms, BF16 vs INT4
+        ok = opn[opn.tpot_p90_ms <= 25].groupby(g).j_per_output_token.min().unstack("precision")
+        if {"bf16", "int4"} <= set(ok.columns):
+            _range(M, "OpenSloTwoFivePrecRatio", (ok.bf16 / ok.int4).dropna(), fmt)
