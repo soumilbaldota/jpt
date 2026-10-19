@@ -7,20 +7,21 @@ Separating hardware, precision and batching in LLM inference energy
 
 ## Current state
 
-_Updated 2026-10-14 04:40 ET (CP7; details in CLAUDE.md)._
+_Updated 2026-10-19 (CP8; details in CLAUDE.md). All measurement is finished; no jobs are queued._
 
 | stage | status |
 |---|---|
 | E0 sensor check / counter-polling test | A6000, L40, L40S / A6000, L40S, RTX PRO 6000 |
 | E1 quantization | done |
 | E2 first experiment + gate | passed |
-| **E3 main grid** | **complete on RTX A6000, L40S, L40** (RTX PRO 6000 / H100 queued, best-effort) |
-| E5 INT4 + 16-bit KV ablation | L40S done; A6000, L40 running |
-| E6 L4-sized memory budget | Granite done, Llama running |
-| E4 accuracy | 26/32 result files |
-| Q2, analysis, paper | drafted end-to-end; `bash paper/build.sh` regenerates everything |
+| **E3 main grid** | **complete on RTX A6000, L40S, L40** (RTX PRO 6000 / H100 workers never got nodes) |
+| E5 INT4 + 16-bit KV ablation | complete on A6000, L40S, L40 |
+| E6 L4-sized memory budget | complete (A6000, both models) |
+| E4 accuracy | complete: 8 (model, precision, GPU) rows × 4 tasks |
+| Q2, analysis, paper | done; `bash paper/build.sh` regenerates everything (`paper/main.pdf`, 9 pages) |
+| **Open (human)** | verify the 21 published figures in `literature/published_figures.csv` (`status=entered` → `verified`) |
 
-Headline (694 valid runs, 0 excluded): batching 1→64 cuts J/token by a median of 18.7×,
+Headline (756 valid runs, 0 excluded): batching 1→64 cuts J/token by a median of 18.7×,
 precision by 2.31× (worst/best), GPU generation by 1.19×. Shapley split of the largest
 reduction (55×): batch 76%, precision 20%, hardware 4%. NVML's energy counter on the
 RTX A6000 under-reports when polled (−11% at 100 ms, −90% at 1 ms); the harness reads it at

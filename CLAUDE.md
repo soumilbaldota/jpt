@@ -260,3 +260,17 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
 * Next: when the jobs finish, run `bash paper/build.sh`, write `paper/sections/accuracy_text.tex`, re-audit
   every claim against the final macros (grep the sections for literals with the Python scan in this
   session), render pages (`scripts/pdf_pages.py`) and check them visually, update the README, commit.
+
+### 2026-10-19 — CP8: all measurement finished; paper rebuilt on the final data
+* Session resumed ~5 days after CP7. No jobs queued or running (the RTX PRO 6000 / H100 workers
+  never got nodes and are gone from the queue; those cards appear only in the sensor tests).
+* Final data: **756 valid runs, 0 excluded** (+ 26 `capacity__*` KV-capacity records in results/raw,
+  which are not runs). E3 complete on A6000, L40S, L40 (180 runs each); E5 int4-kv16 complete on all
+  three (60 each); E6 bf16-mem24 complete on the A6000 (18 per model). E4 accuracy complete:
+  8 (model, precision, GPU) rows x 4 tasks.
+* The last accuracy job (Llama INT4 MMLU on the A6000, 13390859) finished after the CP7 build:
+  63.2 +- 0.4 (-2.3 vs BF16). INT4 range unchanged (-5.5 to -0.8 points), so the accuracy text holds.
+  `bash paper/build.sh`: only the accuracy table and two macros changed; no undefined refs or overfull
+  boxes; pages rendered and checked. method.tex now says which GPUs ran. Commit b366302.
+* Next (human): verify the 21 rows of `literature/published_figures.csv` (`status=verified`); the
+  Q2 table caption says they are unverified until then. After verifying, run `bash paper/build.sh`.
