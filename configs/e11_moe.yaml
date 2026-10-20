@@ -1,6 +1,7 @@
 # E11: mixture of experts on one GPU. Qwen3-30B-A3B (30.5B parameters, 3.3B active per token)
-# with the dense models' recipes: FP8-dynamic and INT4 (GPTQ W4A16 + FP8 KV cache). BF16 does not
-# fit a 48 GB card; it runs at TP=2 in E10.
+# in Qwen's official checkpoints (not our llm-compressor recipes): FP8 (128x128 block weights,
+# dynamic activations) and GPTQ-Int4 (g128) served with the INT4 precision's FP8 KV cache.
+# BF16 does not fit a 48 GB card; it runs at TP=2 in E10.
 #   sbatch --mem=96G scripts/worker.sbatch --config configs/e11_moe.yaml
 base: experiment.yaml
 experiment: e11
