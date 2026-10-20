@@ -322,3 +322,22 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
 * Next: when E7/E8/E9 groups complete -> analysis, look at ext figures, add E7/E8/E9 macros to
   paper_ext.py and text to results_ext.tex (context, output length, open loop incl. open-loop latency
   targets, WaferLLM 4K matched cell in Q2); then E10/E11; limitations + abstract update.
+
+### 2026-10-19 20:50 — CP11: E9 A6000 complete; paper text tied to final-shaped data
+* Complete: E9 A6000 (4 groups x 18), E8 A6000 Granite (48; b64 x 2K/4K outputs over KV capacity).
+  Running: E7 A6000 x3, E7 L40S x4, E8 A6000 Llama, E9 L40S x2. Queued (priority): E7 A6000 llama int4,
+  E8 L40S x2, E9 L40S llama int4, E10 13551281, E11 13551443-46. All extension runs valid; no drain timeouts.
+* Open-loop arrival counts are consistent with Poisson (mean arrived/offered 1.02); arrival draws are
+  shared across GPU/model for a given (rep, load) by design (paired comparison; stated in method).
+* At load 0.9 vLLM queues (waiting 1-4 on average) and p90 TTFT jumps to 1.5-5 s (<=0.44 s up to 3/4).
+  Open/closed residual: median -8% at 1/16 load, +6% at 0.9 (text uses macros for these).
+* Paper (5ea6c7a, fab07a1): method subsection E7-E11 (sec:extmethod), E9 text rewritten, WaferLLM
+  4K matched cell in Q2 (L40S 6.37 J decode-only = 1.14x WSE-2, 1.03x our 1K value), abstract +
+  limitations cover the extensions (guarded by \ifdefined), Shapley table formatting fixed,
+  extension provenance macros (all extension runs: one harness binary cdfa88fa6849).
+* NOTE: sweep macros use cells with n_reps>=3 even if a group is incomplete. Before the final build
+  confirm with `jpt status --config configs/e{7..11}*.yaml` that every group is complete.
+* Next: (1) when E10/E11 start, check the log (NCCL, both GPUs metered, label a6000x2; Qwen staging,
+  FP8 MoE on A6000); (2) write results_e10/e11 (guarded) once directions are known; (3) final build
+  when all complete: re-read every E7/E8/E9 sentence against the macros (ranges like "1.97-1.97x"
+  collapse when N=1), render pages, README + checkpoint, commit.
