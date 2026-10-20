@@ -14,6 +14,7 @@ results/smoke/
 models/*
 !models/MANIFEST.json
 !models/MANIFEST_staged.json
+!models/MANIFEST_checkpoints.json
 checkpoints/*.tmp
 harness/target/
 results/claims/

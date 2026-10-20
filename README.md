@@ -109,6 +109,29 @@ sbatch scripts/accuracy.sbatch <model> <precision>   # E4
 .venv/bin/python -m jpt.analyze && .venv/bin/python -m jpt.published compare --all
 ```
 
+## Backup to Google Drive
+
+Measured data and logs are not in git (rule: never commit `results/raw`). `scripts/backup_drive.sh`
+uploads what cannot be regenerated to the Drive folder
+[`tpu`](https://drive.google.com/drive/folders/1XEN12sn5kQjCslV32Tyb1B2NT87z-Erb), as a new
+`jpt-backup/<timestamp>/` snapshot each time: `results/raw`, `results/traces`, `results/logs`,
+`results/accuracy/lm_eval_raw`, a git bundle of every commit (also the ones not pushed to GitHub) and a
+`MANIFEST.txt` with SHA-256. `--gptq` adds the INT4 GPTQ checkpoints (~10 GB; calibration-dependent,
+SHA-256 in `models/MANIFEST_checkpoints.json`). Models, FP8 checkpoints, prompts and environments are
+not uploaded: they are rebuilt from pinned revisions, lock files and seeds.
+
+One-time setup (rclone v1.68.2 is in `.tools/rclone/`; Google needs a browser once). From your laptop:
+
+```bash
+ssh -L 53682:localhost:53682 <uni>@insomnia.rcs.columbia.edu      # tunnel rclone's login page
+cd /insomnia001/depts/edu/users/ssb2234/jpt
+.tools/rclone/rclone config create jpt-gdrive drive scope=drive  # prints a 127.0.0.1:53682 link: open it, sign in
+bash scripts/backup_drive.sh                                     # then re-run after the jobs finish
+```
+
+If Columbia's Google account blocks rclone's sign-in, run `bash scripts/backup_drive.sh --stage-only`
+and upload the printed folder through drive.google.com.
+
 Insomnia notes: the L40S/L40/H100 nodes run driver 550 (CUDA 12.4) and the RTX PRO 6000
 nodes run driver 575 (CUDA 12.9). PyPI's default CUDA 13 wheels do not run on either, so we
 use the `+cu129` builds. ins082's A6000 is broken; every job excludes it.
