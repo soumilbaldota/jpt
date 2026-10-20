@@ -25,10 +25,12 @@ flattening, which is dearer. At \OpenLowLoad{} of capacity the server holds
 utilisation is therefore the batching lever: the same hardware and precision cost an order of
 magnitude more per token at low load.
 
-Latency follows the same curve. The p90 time to first token stays below
-\OpenTtftNinetyBelowHighMaxS\,s up to \OpenBelowHighLoad{} of capacity and rises to
-\OpenTtftNinetyHighSMin--\OpenTtftNinetyHighSMax\,s at \OpenHighLoad, where bursts exceed the 64-sequence
-limit and requests queue.
+Latency follows the same curve. Up to \OpenBelowHighLoad{} of capacity vLLM's queue stays empty
+(at most \OpenWaitBelowHighMax{} requests waiting on average) and the p90 time to first token stays below
+\OpenTtftNinetyBelowHighMaxS\,s. At \OpenHighLoad{} bursts exceed the 64-sequence limit, requests queue in every
+configuration (\OpenWaitHighMin--\OpenWaitHighMax{} waiting on average), and the p90 time to first token rises
+\OpenTtftRiseMin--\OpenTtftRiseMax$\times$, to \OpenTtftNinetyHighSMin--\OpenTtftNinetyHighSMax\,s (median
+\OpenTtftNinetyHighSMedian\,s).
 \ifdefined\OpenSloTwoFiveN
 With a 25\,ms p90 TPOT target, BF16 meets it at no load for \OpenSloTwoFiveBfNone{} of
 \OpenSloTwoFiveN{} GPU--model pairs, while INT4 meets it up to \OpenSloTwoFiveIntMaxLoadMin--\OpenSloTwoFiveIntMaxLoadMax{} of

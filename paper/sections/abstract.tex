@@ -13,10 +13,10 @@ precision (median worst/best \PrecisionAllMedian$\times$) and GPU generation
 interact: low-bit weights save \IntFourGainBOneMedian$\times$ at batch~1 but
 \IntFourGainBSixFourMedian$\times$ at batch~64, and FP8 tensor cores matter only once batching
 has amortized the weight reads. The decomposition depends on the workload%
-\ifdefined\CtxGraniteMaxPrompt: a \CtxGraniteMaxPrompt{} prompt raises batch-1 BF16 energy per token
+\ifdefined\ReadyContext: a \CtxGraniteMaxPrompt{} prompt raises batch-1 BF16 energy per token
 \CtxGraniteBfOneSixGrowthBOneMin--\CtxGraniteBfOneSixGrowthBOneMax$\times$ and shrinks the INT4 advantage to
 \CtxGranitePrecGainMaxKMin--\CtxGranitePrecGainMaxKMax$\times$\fi%
-\ifdefined\OpenLowLoadPenaltyMedian; under Poisson arrivals energy per token follows the concurrency
+\ifdefined\ReadyOpen; under Poisson arrivals energy per token follows the concurrency
 the load produces, so at \OpenLowLoad{} of capacity a token costs
 \OpenLowLoadPenaltyMin--\OpenLowLoadPenaltyMax$\times$ as much as at \OpenHighLoad\fi%
 \ifdefined\SloTwoFivePrecRatioMedian; and a 25\,ms p90 per-token latency target caps the batch for

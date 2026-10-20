@@ -214,7 +214,8 @@ def sweeps(ext: Path, M: dict, macro_name, fmt):
     if not opn.empty:
         g = ["gpu", "model", "precision"]
         dev = 100 * (opn.open_over_closed - 1)
-        signed = lambda x, d: f"{x:+.0f}".replace("-", "$-$")  # noqa: E731  (a math minus, not a hyphen)
+        # signed whole percent with a math minus; a value that rounds to zero prints as 0, not -0
+        signed = lambda x, d: "0" if round(x) == 0 else f"{round(x):+d}".replace("-", "$-$")  # noqa: E731
         _range(M, "OpenVsClosedPct", dev.dropna(), signed)
         lo_load, hi_load = opn.load.min(), opn.load.max()
         M["OpenLowLoad"], M["OpenHighLoad"] = _load(lo_load), _load(hi_load)
@@ -231,7 +232,12 @@ def sweeps(ext: Path, M: dict, macro_name, fmt):
         if len(below):
             M["OpenTtftNinetyBelowHighMaxS"] = fmt(below.ttft_p90_s.max(), 2)
             M["OpenBelowHighLoad"] = _load(below.load.max())
+            _range(M, "OpenTtftRise", _ratio(opn, g, "load", hi_load, below.load.max(), "ttft_p90_s"), fmt, 2)
         _range(M, "OpenTtftNinetyHighS", opn[opn.load == hi_load].ttft_p90_s, lambda x, d: fmt(x, 2))
+        if "waiting_mean" in opn:
+            # vLLM's queue (requests waiting for one of the 64 sequence slots), mean over the window
+            M["OpenWaitBelowHighMax"] = fmt(below.waiting_mean.max(), 2) if len(below) else "--"
+            _range(M, "OpenWaitHigh", opn[opn.load == hi_load].waiting_mean, lambda x, d: fmt(x, 2))
         # open-loop latency target: lowest J/token over loads with p90 TPOT <= 25 ms, BF16 vs INT4
         meets = opn[opn.tpot_p90_ms <= 25]
         ok = meets.groupby(g).j_per_output_token.min().unstack("precision")
