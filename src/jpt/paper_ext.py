@@ -266,7 +266,12 @@ def scaleout(ext: Path, M: dict, macro_name, fmt):
             _range(M, macro_name("MoeOverDense", "B", b), one[one.batch == b].moe_over_dense, fmt)
         bg = one.pivot_table(index=["gpu", "precision"], columns="batch", values="j_moe")
         dg = one.pivot_table(index=["gpu", "precision"], columns="batch", values="j_dense_llama")
-        if {1, 64} <= set(bg.columns):
-            _range(M, "MoeBatchGain", (bg[1] / bg[64]).dropna(), fmt)
-        if {1, 64} <= set(dg.columns):
-            _range(M, "DenseBatchGainSameCells", (dg[1] / dg[64]).dropna(), fmt)
+        # batch 64 does not always fit the MoE KV cache (FP8: capacity point instead), so the
+        # like-for-like batch gain is 1 -> 28; the MoE's own gain goes to its largest batch
+        if {1, 28} <= set(bg.columns) and {1, 28} <= set(dg.columns):
+            _range(M, "MoeBatchGainTwentyEight", (bg[1] / bg[28]).dropna(), fmt)
+            _range(M, "DenseBatchGainTwentyEight", (dg[1] / dg[28]).dropna(), fmt)
+        if 1 in bg.columns:
+            top = bg.apply(lambda r: r.dropna().index.max(), axis=1)
+            _range(M, "MoeBatchGainMax", pd.Series([bg.at[i, 1] / bg.at[i, b] for i, b in top.items()]).dropna(), fmt)
+            _range(M, "MoeMaxBatch", top.astype(float), lambda x, d: f"{x:.0f}")

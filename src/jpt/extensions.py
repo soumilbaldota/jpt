@@ -497,8 +497,10 @@ def run(all_runs: pd.DataFrame, results: Path, out: Path, metric: str = "j_per_o
             (f"{MODEL_LABEL[m]} · {k} GPU{'s' if k > 1 else ''}", "bf16", "-" if k == 1 else "--",
              f"model == '{m}' and tp == {k}") for m in ["llama-3-8b", "granite-3.3-8b"] for k in (1, 2)], "BF16")
     if not moe.empty:
-        ml = pd.concat([moe.assign(j=moe.j_moe, kind="moe"), moe.assign(j=moe.j_dense_llama, kind="dense")])
-        ml = ml[~((ml.kind == "dense") & ml.gpu.str.contains("x"))]
+        # dense line from the main grid at all its batches (the MoE may stop below 64: KV capacity)
+        cells = {(g.split("x")[0], p) for g, p in zip(moe.gpu, moe.precision)}
+        dense = grid[(grid.model == "llama-3-8b") & np.array([(g, p) in cells for g, p in zip(grid.gpu, grid.precision)])]
+        ml = pd.concat([moe.assign(j=moe.j_moe, kind="moe"), dense.assign(j=dense.j_per_output_token, kind="dense")])
         plot_vs_batch_pairs(ml, f / "e11_moe.png", [
             (f"{p} · {'Qwen3-30B-A3B' if k == 'moe' else 'Llama-3-8B'}", p, "--" if k == "moe" else "-",
              f"precision == '{p}' and kind == '{k}'") for p in ["bf16", "fp8", "int4"] for k in ("dense", "moe")], "MoE vs dense")
