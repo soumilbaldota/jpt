@@ -341,3 +341,23 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
   FP8 MoE on A6000); (2) write results_e10/e11 (guarded) once directions are known; (3) final build
   when all complete: re-read every E7/E8/E9 sentence against the macros (ranges like "1.97-1.97x"
   collapse when N=1), render pages, README + checkpoint, commit.
+
+### 2026-10-19 22:40 — CP12: E9 complete; E11 running on L40S; session paused until the jobs finish
+* User paused the session overnight; jobs keep running without it. **The job table with exact sbatch
+  lines and the resume checklist is in README.md "Jobs in flight".**
+* Complete: E9 (all 8 groups x 18), E8 A6000, E7 L40S Llama BF16 + INT4. All 901 extension runs valid.
+* E11 L40S (13551445): Qwen staging + SHA OK (FP8 32.5 GB, INT4 17.0 GB, ~11 min per job). FP8 KV capacity
+  104K tokens -> batch 64 skipped, capacity point 50. First runs: MoE/dense Llama J/token 0.44x at b1 but
+  1.4x at b16 (1 rep). Uniform-routing model (paper_ext.moe_params_read, from the Qwen config; reproduces
+  30.5B total / 3.35B active): b4 touches 23% of experts = 8.1B params/step (= dense 8.0B), b16 64% = 20B.
+* Paper: extension sections + abstract/discussion clauses guarded by \Ready<Name> (jpt.paper defines it only
+  when every macro the section uses exists; fixes a build break when E7 BF16 cells finished before INT4).
+  E9 TTFT sentence rewritten on final data (queue empty up to 3/4; at 0.9 queue non-empty in all 8 cells,
+  p90 TTFT x2.3-13 to 0.36-5.2 s). results_e11.tex drafted (hidden until ReadyMoe). MoE batch gain now
+  1->28 like for like (FP8 MoE stops at 50). E11 figure: dense line from the main grid.
+* Next: (1) README checklist: confirm all groups complete, resubmit any timed-out group (13551262 is
+  closest to its 12 h limit); (2) check E11 A6000 (FP8 MoE on Ampere = Marlin) and E10 logs (NCCL, both
+  GPUs metered, label a6000x2); (3) write results_e10.tex (macros TpOverOne*, MoE BF16 TP=2 vs Llama TP=2
+  is the like-for-like BF16 MoE comparison); check results_e11.tex claims (crossover phrase, "advantage does
+  not survive batching") against all cells; (4) final build, re-read E7/E10/E11 text and abstract, render
+  pages, README + checkpoint, commit.
