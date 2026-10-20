@@ -76,6 +76,8 @@ def load_runs(results: Path) -> pd.DataFrame:
         row["host"] = prov.get("host", {}).get("hostname")
         row["git_commit"] = prov.get("harness", {}).get("git_commit")
         row["git_dirty"] = prov.get("harness", {}).get("git_dirty")
+        row["binary_sha256"] = prov.get("harness", {}).get("binary_sha256")
+        row["dirty_files"] = prov.get("harness", {}).get("dirty_files")
         row["started_at"] = d.get("started_at")
         rows.append(row)
     df = pd.DataFrame(rows)

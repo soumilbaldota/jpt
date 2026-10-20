@@ -1,8 +1,3 @@
-% Extensions: each subsection appears once all its cells have three repetitions (its macros exist).
-\ifdefined\CtxGraniteMaxPrompt\input{sections/results_e7}\fi
-\ifdefined\OutLenBOneMaxDevPct\input{sections/results_e8}\fi
-\ifdefined\OpenVsClosedPctMedian\input{sections/results_e9}\fi
-
 \subsection{Latency targets}
 \label{sec:slo}
 The factor ratios above let us pick any batch. A service with a latency target cannot: larger
@@ -20,3 +15,8 @@ latency target the levers stop being separable: lower precision buys a larger ba
 its energy benefit comes through that batch.
 
 \IfFileExists{tables/slo.tex}{\input{tables/slo}}{}
+
+% Extensions: each subsection appears once all its cells have three repetitions (its macros exist).
+\ifdefined\CtxGraniteMaxPrompt\input{sections/results_e7}\fi
+\ifdefined\OutLenBOneMaxDevPct\input{sections/results_e8}\fi
+\ifdefined\OpenVsClosedPctMedian\input{sections/results_e9}\fi

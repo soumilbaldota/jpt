@@ -370,7 +370,8 @@ def plot_openloop(t: pd.DataFrame, path: Path):
                         marker=PREC_MARKERS.get(prec, "o"), ms=5, mec="#fcfcfb", mew=1,
                         label=f"{prec} · {MODEL_LABEL.get(m, m)}")
             _log_axes(ax, mt, loads)
-            ax.set_xticks(loads, [f"{x:g}" for x in loads])
+            # 0.75 and 0.9 sit close on a log axis: drop every other label one line lower
+            ax.set_xticks(loads, [("\n" if k % 2 else "") + f"{x:g}" for k, x in enumerate(loads)])
             if j == 0:
                 ax.set_ylabel(lab, fontsize=8, color=INK2)
             if i == 0:
@@ -402,11 +403,10 @@ def plot_slo(grid: pd.DataFrame, path: Path):
             best = [sub[sub.tpot_p90_s * 1e3 <= x].j_per_output_token.min() for x in targets]
             ax.step(targets, best, where="post", color=PREC_COLORS.get(prec, INK2), ls=styles.get(m, "-"), lw=2,
                     label=f"{prec} · {MODEL_LABEL.get(m, m)}")
+        _log_axes(ax, mt)
         ax.set_xscale("log")
         ax.set_xticks([15, 25, 50, 100], ["15", "25", "50", "100"])
-        ax.minorticks_off()
-        ax.set_yscale("log")
-        ax.yaxis.set_major_formatter(mt.FuncFormatter(lambda v, _: f"{v:g}"))
+        ax.xaxis.set_minor_locator(mt.NullLocator())
         ax.set_xlabel("p90 time-per-output-token target (ms)", fontsize=8, color=INK2)
         ax.set_title(GPU_LABEL.get(gpu, gpu), fontsize=9, color=INK)
     axes[0][0].set_ylabel("lowest J per output token\nmeeting the target", fontsize=8, color=INK2)
@@ -472,8 +472,13 @@ def run(all_runs: pd.DataFrame, results: Path, out: Path, metric: str = "j_per_o
     moe = moe_table(s, grid)
     tdp = tdp_audit(all_runs, cfg)
     q2 = q2_matched(ctx, tdp)
+    # which harness build measured each extension run (several commits can share one binary)
+    ext_runs = all_runs[all_runs.exp != "grid"]
+    prov = (ext_runs.assign(git_commit=ext_runs.git_commit.str[:7], binary_sha256=ext_runs.binary_sha256.str[:12])
+            .groupby(["exp", "git_commit", "binary_sha256", "git_dirty", "dirty_files"], dropna=False).size()
+            .rename("n_runs").reset_index()) if {"binary_sha256", "dirty_files"} <= set(all_runs) else pd.DataFrame()
     for name, df in [("e7_context", ctx), ("e8_output", outl), ("e7_anchor", anc), ("e9_openloop", opn), ("slo", slo),
-                     ("e10_tp", tp), ("e11_moe", moe), ("tdp_audit", tdp), ("q2_matched", q2)]:
+                     ("e10_tp", tp), ("e11_moe", moe), ("tdp_audit", tdp), ("q2_matched", q2), ("provenance", prov)]:
         df.to_csv(ext / f"{name}.csv", index=False)
 
     f = ext / "figures"
