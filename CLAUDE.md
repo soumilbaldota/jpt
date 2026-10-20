@@ -361,3 +361,11 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
   is the like-for-like BF16 MoE comparison); check results_e11.tex claims (crossover phrase, "advantage does
   not survive batching") against all cells; (4) final build, re-read E7/E10/E11 text and abstract, render
   pages, README + checkpoint, commit.
+
+### 2026-10-19 22:55 — CP12b: Drive backup
+* `scripts/backup_drive.sh` (rclone v1.68.2 in .tools/rclone; remote `jpt-gdrive` in ~/.config/rclone, signed in
+  as ssb2234@columbia.edu) -> Drive folder `tpu` (1XEN12sn5kQjCslV32Tyb1B2NT87z-Erb), `jpt-backup/<stamp>/`:
+  results/raw, traces, logs, lm_eval_raw, git bundle (all commits; 66 not on GitHub), MANIFEST.txt.
+  First snapshot 2026-10-19_2250 (120 MiB, rclone check: 0 differences) taken while jobs still ran.
+  Checkpoint SHA-256: models/MANIFEST_checkpoints.json (GPTQ checkpoints not uploaded; `--gptq` does).
+* Next: after all jobs finish, run `bash scripts/backup_drive.sh` again (final snapshot).
