@@ -4,6 +4,7 @@ Every block runs only when its CSV has data, so the paper builds while experimen
 """
 from __future__ import annotations
 
+import json
 import shutil
 from fractions import Fraction
 from pathlib import Path
@@ -246,6 +247,17 @@ def sweeps(ext: Path, M: dict, macro_name, fmt):
             _range(M, "OpenSloTwoFiveIntMaxLoad", hi_int, lambda x, d: _load(x))
 
 
+def moe_params_read(cfg: dict, batch: int) -> tuple[float, float]:
+    """Expected share of experts a decode step touches and parameters it reads (billions) if each of
+    `batch` tokens picks k of E experts per layer uniformly at random (a model, not a measurement)."""
+    E, k, L, h = cfg["num_experts"], cfg["num_experts_per_tok"], cfg["num_hidden_layers"], cfg["hidden_size"]
+    qd, kvd = cfg["num_attention_heads"] * cfg["head_dim"], cfg["num_key_value_heads"] * cfg["head_dim"]
+    experts = L * E * 3 * h * cfg["moe_intermediate_size"]
+    other = L * (h * qd + 2 * h * kvd + qd * h + h * E) + cfg["vocab_size"] * h * (1 if cfg.get("tie_word_embeddings") else 2)
+    share = 1 - (1 - k / E) ** batch
+    return share, (other + share * experts) / 1e9
+
+
 def scaleout(ext: Path, M: dict, macro_name, fmt):
     """E10 tensor parallelism and E11 MoE (cells with all repetitions only)."""
     s = _read(ext / "summary.csv")
@@ -258,12 +270,29 @@ def scaleout(ext: Path, M: dict, macro_name, fmt):
         for b in (1, 64):
             _range(M, macro_name("TpOverOne", "B", b), dense[dense.batch == b].tp2_over_tp1, fmt)
         _range(M, "TpOverOneAll", dense.tp2_over_tp1, fmt)
+    cfg_path = ROOT / "models" / "qwen3-30b-a3b" / "config.json"
+    if cfg_path.exists():
+        cfg = json.loads(cfg_path.read_text())
+        for b in (1, 4, 16, 28, 64):
+            share, params = moe_params_read(cfg, b)
+            M[macro_name("MoeExpertPct", "B", b)] = f"{100 * share:.0f}"
+            M[macro_name("MoeParamsRead", "B", b)] = f"{params:.1f}"
     if not moe.empty and reps is not None:
         exp_of = lambda g: "e10" if "x" in g else "e11"  # noqa: E731
         moe = moe[[reps.get((exp_of(r.gpu), r.gpu, "qwen3-30b-a3b", r.precision, r.batch), 0) >= 3 for r in moe.itertuples()]]
         one = moe[~moe.gpu.str.contains("x")].dropna(subset=["moe_over_dense"])
-        for b in (1, 64):
+        for b in (1, 4, 16, 28, 64):
             _range(M, macro_name("MoeOverDense", "B", b), one[one.batch == b].moe_over_dense, fmt)
+        # smallest batch at which the MoE costs more per token than the dense model (same GPU, precision)
+        cross = one[one.moe_over_dense > 1].groupby(["gpu", "precision"]).batch.min()
+        if len(cross):
+            _range(M, "MoeCrossBatch", cross.astype(float), lambda x, d: f"{x:.0f}")
+            M["MoeCrossN"], M["MoeCellsN"] = str(len(cross)), str(one.groupby(["gpu", "precision"]).ngroups)
+            bs = [str(int(b)) for b in sorted(cross.unique())]
+            when = bs[0] if len(bs) == 1 else ", ".join(bs[:-1]) + " or~" + bs[-1]
+            ncell = one.groupby(["gpu", "precision"]).ngroups
+            M["MoeCrossPhrase"] = (f"from batch~{when} on" + ("" if len(bs) == 1 else " (depending on GPU and precision)")
+                                   + ("" if len(cross) == ncell else f" in {len(cross)} of {ncell} GPU--precision cells"))
         bg = one.pivot_table(index=["gpu", "precision"], columns="batch", values="j_moe")
         dg = one.pivot_table(index=["gpu", "precision"], columns="batch", values="j_dense_llama")
         # batch 64 does not always fit the MoE KV cache (FP8: capacity point instead), so the
