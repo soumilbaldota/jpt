@@ -369,3 +369,6 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
   First snapshot 2026-10-19_2250 (120 MiB, rclone check: 0 differences) taken while jobs still ran.
   Checkpoint SHA-256: models/MANIFEST_checkpoints.json (GPTQ checkpoints not uploaded; `--gptq` does).
 * Next: after all jobs finish, run `bash scripts/backup_drive.sh` again (final snapshot).
+* 23:00: user moved the backup folder to My Drive: `jpt-backup` = 1yktujQPDTev85vbmBjwzwNt8A8_bVmju (script
+  default; snapshots at `<folder>/<stamp>/`). User asked for all four quantized checkpoints too (FP8 + GPTQ,
+  27.5 GB): `--checkpoints` copies them once to `<folder>/checkpoints/` (incremental) and rclone-checks them.
