@@ -2,33 +2,33 @@
 # Back up to Google Drive what git does not hold and cannot be regenerated.
 #
 #   bash scripts/backup_drive.sh           # measured data, logs, git bundle, manifest
-#   bash scripts/backup_drive.sh --gptq    # also the INT4 GPTQ checkpoints (~10 GB)
+#   bash scripts/backup_drive.sh --checkpoints   # also the four quantized checkpoints (27.5 GB, once)
 #   bash scripts/backup_drive.sh --stage-only   # only build the files (path printed), e.g. to upload by hand
 #
-# Uploaded to <folder>/jpt-backup/<timestamp>/ (one snapshot per call; earlier snapshots stay):
+# Uploaded to <folder>/<timestamp>/ (one snapshot per call; earlier snapshots stay):
 #   results_raw.tar.gz, results_traces.tar, results_accuracy_lm_eval_raw.tar.gz   measured data (rule 2)
 #   results_logs.tar.gz      Slurm + vLLM logs (provenance evidence)
 #   jpt.bundle               every git commit, including ones not pushed to GitHub (`git clone jpt.bundle`)
 #   MANIFEST.txt             git HEAD, file counts, SHA-256 of each archive
+# --checkpoints also copies checkpoints/*/ (FP8-dynamic and W4A16-GPTQ; SHA-256 in
+# models/MANIFEST_checkpoints.json) to <folder>/checkpoints/. They do not change, so that copy is
+# incremental: files already on Drive with the same size and MD5 are skipped.
 # Not uploaded, because it can be rebuilt: models/ (pinned revisions + SHA-256 in models/MANIFEST*.json),
-# FP8 checkpoints (deterministic from the base model), cache/ (seeded prompts), .venv*, .tools,
-# harness/target, literature/papers (public PDFs). The GPTQ checkpoints depend on calibration, so a
-# re-quantization may differ bit for bit: their SHA-256 are in models/MANIFEST_checkpoints.json, and
-# --gptq uploads them.
+# cache/ (seeded prompts), .venv*, .tools, harness/target, literature/papers (public PDFs).
 #
 # One-time setup: an rclone remote named jpt-gdrive (README "Backup to Google Drive").
 set -euo pipefail
 cd "$(dirname "$0")/.."
 RCLONE=.tools/rclone/rclone
 REMOTE=${JPT_RCLONE_REMOTE:-jpt-gdrive}
-FOLDER_ID=${JPT_DRIVE_FOLDER_ID:-1XEN12sn5kQjCslV32Tyb1B2NT87z-Erb}
+FOLDER_ID=${JPT_DRIVE_FOLDER_ID:-1yktujQPDTev85vbmBjwzwNt8A8_bVmju}  # My Drive/jpt-backup
 STAMP=$(date +%Y-%m-%d_%H%M)
 STAGE=${TMPDIR:-/tmp}/jpt-backup-$STAMP
-DEST="$REMOTE:jpt-backup/$STAMP"
-GPTQ=0 UPLOAD=1
+DEST="$REMOTE:$STAMP"
+CKPT=0 UPLOAD=1
 for a in "$@"; do
   case $a in
-    --gptq) GPTQ=1 ;;
+    --checkpoints) CKPT=1 ;;
     --stage-only) UPLOAD=0 ;;
     *) echo "unknown option $a" >&2; exit 2 ;;
   esac
@@ -55,19 +55,20 @@ git bundle create "$STAGE/jpt.bundle" --all 2>/dev/null
   done
   echo "sha256 of the uploaded files:"
   (cd "$STAGE" && sha256sum -- *.tar* jpt.bundle | sed 's/^/  /')
-  echo "GPTQ checkpoints uploaded: $([[ $GPTQ == 1 ]] && echo yes || echo no) (SHA-256 in models/MANIFEST_checkpoints.json)"
+  echo "checkpoints copied to <folder>/checkpoints/: $([[ $CKPT == 1 ]] && echo yes || echo no) (SHA-256 in models/MANIFEST_checkpoints.json)"
 } > "$STAGE/MANIFEST.txt"
 if [[ $UPLOAD == 0 ]]; then
   echo "staged in $STAGE (not uploaded)"; ls -la "$STAGE"; exit 0
 fi
 
 "$RCLONE" copy "$STAGE" "$DEST" --drive-root-folder-id "$FOLDER_ID" --progress --stats-one-line
-if [[ $GPTQ == 1 ]]; then
-  for c in checkpoints/*-w4a16-gptq; do
-    "$RCLONE" copy "$c" "$DEST/checkpoints/$(basename "$c")" --drive-root-folder-id "$FOLDER_ID" --progress --stats-one-line
-  done
-fi
 # compare what landed on Drive with the local files (Drive stores an MD5 per file)
 "$RCLONE" check "$STAGE" "$DEST" --drive-root-folder-id "$FOLDER_ID" --one-way
-echo "backed up to Drive folder $FOLDER_ID: jpt-backup/$STAMP"
+if [[ $CKPT == 1 ]]; then
+  "$RCLONE" copy checkpoints "$REMOTE:checkpoints" --exclude '*.tmp' --exclude '.gitkeep' \
+    --drive-root-folder-id "$FOLDER_ID" --drive-chunk-size 64M --transfers 4 --progress --stats-one-line
+  "$RCLONE" check checkpoints "$REMOTE:checkpoints" --exclude '*.tmp' --exclude '.gitkeep' \
+    --drive-root-folder-id "$FOLDER_ID" --one-way
+fi
+echo "backed up to Drive folder $FOLDER_ID: $STAMP"
 rm -rf "$STAGE"

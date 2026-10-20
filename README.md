@@ -113,14 +113,18 @@ sbatch scripts/accuracy.sbatch <model> <precision>   # E4
 
 Measured data and logs are not in git (rule: never commit `results/raw`). `scripts/backup_drive.sh`
 uploads what cannot be regenerated to the Drive folder
-[`tpu`](https://drive.google.com/drive/folders/1XEN12sn5kQjCslV32Tyb1B2NT87z-Erb), as a new
-`jpt-backup/<timestamp>/` snapshot each time: `results/raw`, `results/traces`, `results/logs`,
+[`My Drive/jpt-backup`](https://drive.google.com/drive/folders/1yktujQPDTev85vbmBjwzwNt8A8_bVmju), as a new
+`<timestamp>/` snapshot each time: `results/raw`, `results/traces`, `results/logs`,
 `results/accuracy/lm_eval_raw`, a git bundle of every commit (also the ones not pushed to GitHub) and a
-`MANIFEST.txt` with SHA-256. `--gptq` adds the INT4 GPTQ checkpoints (~10 GB; calibration-dependent,
-SHA-256 in `models/MANIFEST_checkpoints.json`). Models, FP8 checkpoints, prompts and environments are
-not uploaded: they are rebuilt from pinned revisions, lock files and seeds.
+`MANIFEST.txt` with SHA-256. `--checkpoints` also copies the four quantized checkpoints (FP8-dynamic and
+W4A16-GPTQ, 27.5 GB; SHA-256 in `models/MANIFEST_checkpoints.json`) to `jpt-backup/checkpoints/`, skipping
+files already there. Base models, prompts and environments are not uploaded: they are rebuilt from pinned
+revisions (SHA-256 checked), seeds and lock files. Restore a checkpoint with
+`.tools/rclone/rclone copy jpt-gdrive:checkpoints/<name> checkpoints/<name> --drive-root-folder-id 1yktujQPDTev85vbmBjwzwNt8A8_bVmju`.
 
-One-time setup (rclone v1.68.2 is in `.tools/rclone/`; Google needs a browser once). From your laptop:
+The rclone remote `jpt-gdrive` is set up (2026-10-19, signed in as ssb2234@columbia.edu; config in
+`~/.config/rclone/rclone.conf`), so `bash scripts/backup_drive.sh` just runs. To set it up again
+(rclone v1.68.2 is in `.tools/rclone/`; Google needs a browser once), from your laptop:
 
 ```bash
 ssh -L 53682:localhost:53682 <uni>@insomnia.rcs.columbia.edu      # tunnel rclone's login page
