@@ -1,0 +1,210 @@
+{
+ "granite-3.3-8b-fp8-dynamic": {
+  "files": {
+   "chat_template.jinja": {
+    "bytes": 4566,
+    "sha256": "0bea7711316005a1c37c9941a7ee2a26311d223c979abee416aab0a402fc5b56"
+   },
+   "config.json": {
+    "bytes": 2123,
+    "sha256": "6dcf8a25631ca46cfe5ac6aa48164c70fc5760e663f9b75a9cbaf525d4bba0b6"
+   },
+   "generation_config.json": {
+    "bytes": 132,
+    "sha256": "6bd31fb0e14cb09589fef2921643bd1ffc314f27d486b92191e94d054a665368"
+   },
+   "jpt_quantization.json": {
+    "bytes": 471,
+    "sha256": "85036f18df42ed214e97fc1f6ec1544c7211b16e78af064581155ddc1a8c1d75"
+   },
+   "model.safetensors": {
+    "bytes": 8375822272,
+    "sha256": "0d75e4b59e85c6710ed02be33119c69e71c9a70b87ffe2bc4cb04f88a13722b5"
+   },
+   "recipe.yaml": {
+    "bytes": 176,
+    "sha256": "202b71abfb88a3e1bddc2f79f4c3742171af6bd60c214573c4610b3b1817c91f"
+   },
+   "tokenizer.json": {
+    "bytes": 3476578,
+    "sha256": "91168e938f05796aa6dcca7e485e4b30ab52785320c7a6391ecef86e6c84681e"
+   },
+   "tokenizer_config.json": {
+    "bytes": 441,
+    "sha256": "a87a8f8ab0ad2e16b3fd70acbc05bbc2b819739f78c5d633fdaa411716455212"
+   }
+  },
+  "quantization": {
+   "calibration": null,
+   "gpu": "NVIDIA RTX A6000",
+   "method": "rtn",
+   "minutes": 0.1188801089922587,
+   "scheme": "FP8_DYNAMIC",
+   "source": "ibm-granite/granite-3.3-8b-instruct",
+   "source_path": "/insomnia001/depts/edu/users/ssb2234/jpt/models/granite-3.3-8b-instruct",
+   "source_revision": "51dd4bc2ade4059a6bd87649d68aa11e4fb2529b",
+   "versions": {
+    "compressed-tensors": "0.17.1",
+    "llmcompressor": "0.12.0.1",
+    "torch": "2.11.0+cu129",
+    "transformers": "5.10.1"
+   }
+  }
+ },
+ "granite-3.3-8b-w4a16-gptq": {
+  "files": {
+   "chat_template.jinja": {
+    "bytes": 4566,
+    "sha256": "0bea7711316005a1c37c9941a7ee2a26311d223c979abee416aab0a402fc5b56"
+   },
+   "config.json": {
+    "bytes": 1762,
+    "sha256": "148458b18fe05b4fce2d40e68c309ace38b2dec3cc9b4089ca927400c0a2fb67"
+   },
+   "generation_config.json": {
+    "bytes": 132,
+    "sha256": "6bd31fb0e14cb09589fef2921643bd1ffc314f27d486b92191e94d054a665368"
+   },
+   "jpt_quantization.json": {
+    "bytes": 547,
+    "sha256": "2de2ebf71ecd0d835f79c79482b0c7789211f959a2651e91060047d5069faf6d"
+   },
+   "model.safetensors": {
+    "bytes": 4512591152,
+    "sha256": "76e3e0ae0a5b604a80276a22976add0452604477d3d74c323cba3bcd5d0ec3d7"
+   },
+   "recipe.yaml": {
+    "bytes": 264,
+    "sha256": "266ed7bb30695fe24f7d4f95cf1a3950bd2f2aaf9a7153294596fd00de9bf5a1"
+   },
+   "tokenizer.json": {
+    "bytes": 3476677,
+    "sha256": "252990b1d8769258fa184ab2441e538b6b467e66502ca2a785aa55f10d7a31dd"
+   },
+   "tokenizer_config.json": {
+    "bytes": 441,
+    "sha256": "a87a8f8ab0ad2e16b3fd70acbc05bbc2b819739f78c5d633fdaa411716455212"
+   }
+  },
+  "quantization": {
+   "calibration": {
+    "dataset": "HuggingFaceH4/ultrachat_200k",
+    "samples": 512,
+    "seq_len": 2048
+   },
+   "gpu": "NVIDIA RTX A6000",
+   "method": "gptq",
+   "minutes": 26.677870444456737,
+   "scheme": "W4A16",
+   "source": "ibm-granite/granite-3.3-8b-instruct",
+   "source_path": "/insomnia001/depts/edu/users/ssb2234/jpt/models/granite-3.3-8b-instruct",
+   "source_revision": "51dd4bc2ade4059a6bd87649d68aa11e4fb2529b",
+   "versions": {
+    "compressed-tensors": "0.17.1",
+    "llmcompressor": "0.12.0.1",
+    "torch": "2.11.0+cu129",
+    "transformers": "5.10.1"
+   }
+  }
+ },
+ "llama-3-8b-fp8-dynamic": {
+  "files": {
+   "config.json": {
+    "bytes": 2046,
+    "sha256": "18a4d50409c91d0fd4600b36dfcae392f884b7f2e1833720f9fbdd32686f83c7"
+   },
+   "generation_config.json": {
+    "bytes": 172,
+    "sha256": "0f3949274161c52c4394ee0ea72ce472d04f2e753b40611191ca316253ade8aa"
+   },
+   "jpt_quantization.json": {
+    "bytes": 455,
+    "sha256": "41c9e0198b123bc67f2b0203892852befd7bf4e164ce78d867db16fb19749c19"
+   },
+   "model.safetensors": {
+    "bytes": 9084014440,
+    "sha256": "fb14981987a8e1ed45edf2a6c045223e6325911aecef788e64cec6253f035318"
+   },
+   "recipe.yaml": {
+    "bytes": 176,
+    "sha256": "202b71abfb88a3e1bddc2f79f4c3742171af6bd60c214573c4610b3b1817c91f"
+   },
+   "tokenizer.json": {
+    "bytes": 17209961,
+    "sha256": "3c5cf44023714fb39b05e71e425f8d7b92805ff73f7988b083b8c87f0bf87393"
+   },
+   "tokenizer_config.json": {
+    "bytes": 354,
+    "sha256": "07dfd832b7401687f5bd3898b74311b203849ce88b5e8867d8fc06c3737a6309"
+   }
+  },
+  "quantization": {
+   "calibration": null,
+   "gpu": "NVIDIA RTX A6000",
+   "method": "rtn",
+   "minutes": 0.07764724493026734,
+   "scheme": "FP8_DYNAMIC",
+   "source": "meta-llama/Meta-Llama-3-8B",
+   "source_path": "/insomnia001/depts/edu/users/ssb2234/jpt/models/meta-llama-3-8b",
+   "source_revision": "315b20096dc791d381d514deb5f8bd9c8d6d3061",
+   "versions": {
+    "compressed-tensors": "0.17.1",
+    "llmcompressor": "0.12.0.1",
+    "torch": "2.11.0+cu129",
+    "transformers": "5.10.1"
+   }
+  }
+ },
+ "llama-3-8b-w4a16-gptq": {
+  "files": {
+   "config.json": {
+    "bytes": 1685,
+    "sha256": "625ac6b6a9b04e1bda7d96cf336cc0e77ac84d302a029a64266a356881529f4d"
+   },
+   "generation_config.json": {
+    "bytes": 172,
+    "sha256": "0f3949274161c52c4394ee0ea72ce472d04f2e753b40611191ca316253ade8aa"
+   },
+   "jpt_quantization.json": {
+    "bytes": 529,
+    "sha256": "92c9e81b94cd52304aabef1bc3473a288647f4c4e0552a531c6025e6b169abea"
+   },
+   "model.safetensors": {
+    "bytes": 5700679568,
+    "sha256": "e2fee072fef50bb94d959d3ebc6b30578964821f6d9225d6f2f4da513b4d9224"
+   },
+   "recipe.yaml": {
+    "bytes": 264,
+    "sha256": "266ed7bb30695fe24f7d4f95cf1a3950bd2f2aaf9a7153294596fd00de9bf5a1"
+   },
+   "tokenizer.json": {
+    "bytes": 17210060,
+    "sha256": "42245018febb197f678c617aa628114f94db7080a6d3eb5304197fdf74ff30f3"
+   },
+   "tokenizer_config.json": {
+    "bytes": 354,
+    "sha256": "07dfd832b7401687f5bd3898b74311b203849ce88b5e8867d8fc06c3737a6309"
+   }
+  },
+  "quantization": {
+   "calibration": {
+    "dataset": "HuggingFaceH4/ultrachat_200k",
+    "samples": 512,
+    "seq_len": 2048
+   },
+   "gpu": "NVIDIA RTX A6000",
+   "method": "gptq",
+   "minutes": 20.62883814970652,
+   "scheme": "W4A16",
+   "source": "meta-llama/Meta-Llama-3-8B",
+   "source_path": "/insomnia001/depts/edu/users/ssb2234/jpt/models/meta-llama-3-8b",
+   "source_revision": "315b20096dc791d381d514deb5f8bd9c8d6d3061",
+   "versions": {
+    "compressed-tensors": "0.17.1",
+    "llmcompressor": "0.12.0.1",
+    "torch": "2.11.0+cu129",
+    "transformers": "5.10.1"
+   }
+  }
+ }
+}
