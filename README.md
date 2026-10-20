@@ -7,7 +7,7 @@ Separating hardware, precision and batching in LLM inference energy
 
 ## Current state
 
-_Updated 2026-10-19 (CP10; details in CLAUDE.md). Main grid finished; extensions E7–E11 running._
+_Updated 2026-10-19 22:40 EDT (CP12; details in CLAUDE.md). Main grid finished; extensions E7–E11 running (jobs listed below)._
 
 | stage | status |
 |---|---|
@@ -18,12 +18,13 @@ _Updated 2026-10-19 (CP10; details in CLAUDE.md). Main grid finished; extensions
 | E5 INT4 + 16-bit KV ablation | complete on A6000, L40S, L40 |
 | E6 L4-sized memory budget | complete (A6000, both models) |
 | E4 accuracy | complete: 8 (model, precision, GPU) rows × 4 tasks |
-| Q2, analysis, paper | done; `bash paper/build.sh` regenerates everything (`paper/main.pdf`, 9 pages) |
+| Q2, analysis, paper | done; `bash paper/build.sh` regenerates everything (`paper/main.pdf`, 11 pages; extension sections appear as their data completes) |
 | **Open (human)** | verify the 21 published figures in `literature/published_figures.csv` (`status=entered` → `verified`); worksheet: `literature/VERIFY.md` |
-| E7 context length (128 → 64K prompt tokens) | running (A6000, L40S); `configs/e7_context.yaml` |
-| E8 output length (128 → 4K) | running; `configs/e8_output.yaml` |
-| E9 open-loop Poisson arrivals + latency | running; `configs/e9_openloop.yaml` |
-| E10 tensor parallel (2 × A6000) / E11 MoE (Qwen3-30B-A3B) | queued; `configs/e10_tp.yaml`, `configs/e11_moe.yaml` |
+| E7 context length (128 → 64K prompt tokens) | L40S Llama BF16 + INT4 complete; 5 groups running, 1 queued; `configs/e7_context.yaml` |
+| E8 output length (128 → 4K) | A6000 complete; L40S running; `configs/e8_output.yaml` |
+| E9 open-loop Poisson arrivals + latency | **complete** (A6000, L40S; 8 groups × 18 runs); `configs/e9_openloop.yaml` |
+| E10 tensor parallel (2 × A6000) | queued; `configs/e10_tp.yaml` |
+| E11 MoE (Qwen3-30B-A3B, Qwen's FP8 / GPTQ-Int4) | L40S running, A6000 queued; `configs/e11_moe.yaml` |
 | Latency targets, TDP audit | done (from E3); in the paper (Sec. "Latency targets", Q2) |
 
 Headline (756 valid runs, 0 excluded): batching 1→64 cuts J/token by a median of 18.7×,
@@ -33,6 +34,41 @@ RTX A6000 under-reports when polled (−11% at 100 ms, −90% at 1 ms); the harn
 window edges only.
 
 `harness/target/release/jpt status` prints done/expected runs per (GPU, model, precision).
+
+### Jobs in flight (2026-10-19 22:40 EDT)
+
+These are ordinary `sbatch` jobs (`scripts/worker.sbatch`, account `edu`, `-p short --qos=h012`,
+`--exclude=ins082,ins058`). They do not need any interactive session to stay open. Workers claim
+groups at run time (`results/claims/`), so the group a pending job will take is a guess; a worker
+skips runs that already exist. Log: `results/logs/slurm/jpt-worker_<job>.out`. Finished workers show
+`FAILED 0:13` (SIGPIPE at exit) in `sacct`; the log's last line `worker done` is what counts.
+
+| job | experiment, GPU | group (at 22:40) | state | submitted with |
+|---|---|---|---|---|
+| 13551261 | E7, A6000 | Granite BF16 (123/126 runs) | running | `sbatch --time=12:00:00 --constraint=A6000 scripts/worker.sbatch --config configs/e7_context.yaml` |
+| 13551262 | E7, A6000 | Granite INT4 (38/144; ~17 runs/h, ends ~04:30, near the 12 h limit) | running | same |
+| 13551263 | E7, A6000 | Llama BF16 (43/102) | running | same |
+| 13551264 | E7, A6000 | Llama INT4 (expected) | pending | same |
+| 13551265 | E7, L40S | Granite BF16 (118/126) | running | same with `--constraint=l40s` |
+| 13551267 | E7, L40S | Granite INT4 (103/144) | running | same with `--constraint=l40s` |
+| 13551279 | E8, L40S | Granite BF16 | running | `sbatch --time=8:00:00 --constraint=l40s scripts/worker.sbatch --config configs/e8_output.yaml` |
+| 13551280 | E8, L40S | Llama BF16 | running | same |
+| 13551281 | E10, 2 × A6000 | all three models, BF16, TP=2 (stages Qwen BF16, 61 GB) | pending | `sbatch --time=12:00:00 --constraint=A6000 --gres=gpu:2 --cpus-per-task=8 --mem=128G scripts/worker.sbatch --config configs/e10_tp.yaml --no-sensor` |
+| 13551445 | E11, L40S | Qwen FP8 (batch 64 over KV capacity → capacity point 50) | running | `sbatch --mem=96G --time=10:00:00 --constraint=l40s scripts/worker.sbatch --config configs/e11_moe.yaml` |
+| 13551446 | E11, L40S | Qwen INT4 (expected) | running (staging) | same |
+| 13551443, 13551444 | E11, A6000 | Qwen FP8 and INT4 (expected; FP8 MoE on Ampere is weight-only Marlin, untested here) | pending | same with `--constraint=A6000` |
+
+Finished since CP11: E7 L40S Llama BF16 (13551266) and Llama INT4 (13551268); E9 L40S (13551273-76);
+E8 A6000 (13551277-78).
+
+**When they are done** (next session):
+1. `squeue -u ssb2234 -n jpt-worker`; then `harness/target/release/jpt status --config configs/<e7_context|e8_output|e10_tp|e11_moe>.yaml`
+   (takes >2 min). Every group must say `complete`.
+2. An incomplete group with no worker left (e.g. a job hit its time limit): resubmit the same `sbatch` line.
+   Its stale claim is re-claimed automatically and finished runs are skipped. A group with failure records:
+   read the log first.
+3. `bash paper/build.sh`; re-read the E7, E10, E11 text against `paper/generated.tex`; render pages
+   (`scripts/pdf_pages.py`); write `paper/sections/results_e10.tex`; update this table and CLAUDE.md; commit.
 
 ## Layout
 
