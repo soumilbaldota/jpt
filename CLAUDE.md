@@ -72,6 +72,12 @@ analysis) on Insomnia, then write the paper. Budget: 12 h wall clock, so finish 
    (The old config said batch 8; the proposal text says 4.)
 5. **FP8 accuracy is GPU-dependent.** W8A8 on Ada/Blackwell/Hopper and weight-only on the
    A6000 are different numerics, so FP8 accuracy is run on both kinds of card.
+6. **Extensions E7-E11 (added 2026-10-19 after review; not in the proposal).** MoE = Qwen3-30B-A3B
+   with **Qwen's official FP8 (128x128 block) and GPTQ-Int4 checkpoints**, not our llm-compressor
+   recipe; its BF16 (61 GB) runs only with TP=2 (E10, two A6000s, energy summed over both boards).
+   Open-loop capacity = E3 batch-64 request throughput (`configs/openloop_rates.json`).
+   The `/insomnia001/depts/edu` fileset is at its 5 TB quota, so Qwen weights are staged per job on
+   node-local disk and SHA-256-checked against `models/MANIFEST_staged.json`. All stated in method.tex.
 
 ## Experiment plan (status in the checkpoint log)
 

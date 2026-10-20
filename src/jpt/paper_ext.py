@@ -11,6 +11,7 @@ from pathlib import Path
 import pandas as pd
 
 from .analyze import GPU_LABEL
+from .config import ROOT
 
 
 def _read(p: Path) -> pd.DataFrame:
@@ -189,9 +190,17 @@ def sweeps(ext: Path, M: dict, macro_name, fmt):
                 M[macro_name("CtxPrefillMaxOverMin", gpu)] = fmt(hi.iloc[0] / lo.prefill_j_per_prompt_token, 3)
         # WaferLLM-matched cell: Llama-3-8B BF16, batch 1, 4K prompt
         w = b1[(b1.model == "llama-3-8b") & (b1.precision == "bf16") & (b1.input_len == 4096)]
+        pub = pd.read_csv(ROOT / "literature" / "published_figures.csv").set_index("id").j_per_token
         for r in w.itertuples():
             M[macro_name("WaferMatched", r.gpu, "J")] = fmt(r.j_per_output_token, 3)
             M[macro_name("WaferMatched", r.gpu, "DecodeOnlyJ")] = fmt(r.decode_only_j_per_output_token, 3)
+            one_k = b1[(b1.model == "llama-3-8b") & (b1.precision == "bf16") & (b1.input_len == 1024) & (b1.gpu == r.gpu)]
+            if len(one_k):
+                M[macro_name("WaferMatched", r.gpu, "VsOneK")] = fmt(r.decode_only_j_per_output_token
+                                                                      / one_k.decode_only_j_per_output_token.iloc[0], 3)
+            if pd.notna(pub.get("wafer11_wse2_decode")):
+                M[macro_name("WaferMatched", r.gpu, "OverWse")] = fmt(r.decode_only_j_per_output_token
+                                                                       / pub["wafer11_wse2_decode"], 3)
     if not out.empty:
         g = ["gpu", "model", "precision"]
         b1 = out[out.batch == 1]

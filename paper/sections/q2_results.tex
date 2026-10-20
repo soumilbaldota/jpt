@@ -53,3 +53,11 @@ WaferLLM's $7\times$ advantage is relative to 16 tensor-parallel A100s serving o
 of that baseline's energy is what our single GPUs use). The gap reflects multi-GPU scaling at
 batch~1, not a single GPU's efficiency. Neither system is batched, and batching alone gives our
 GPUs another order of magnitude (Sec.~\ref{sec:q1}).
+\ifdefined\WaferMatchedLFourZerosDecodeOnlyJ
+WaferLLM reports a 4K context, and E7 measures that workload directly: with a 4K-token prompt and
+1K output tokens, our batch-1 Llama-3-8B BF16 decode-only energy is \WaferMatchedLFourZerosDecodeOnlyJ\,J per token on
+the L40S (\WaferMatchedLFourZerosOverWse$\times$ the WSE-2's implied value)%
+\ifdefined\WaferMatchedASixZeroZeroZeroDecodeOnlyJ{} and \WaferMatchedASixZeroZeroZeroDecodeOnlyJ\,J on the A6000
+(\WaferMatchedASixZeroZeroZeroOverWse$\times$)\fi. That is \WaferMatchedLFourZerosVsOneK$\times$ our L40S value with a 1K prompt, so
+the comparison above holds at WaferLLM's context.
+\fi
