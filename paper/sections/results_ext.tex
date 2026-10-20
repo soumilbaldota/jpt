@@ -16,7 +16,7 @@ its energy benefit comes through that batch.
 
 \IfFileExists{tables/slo.tex}{\input{tables/slo}}{}
 
-% Extensions: each subsection appears once all its cells have three repetitions (its macros exist).
-\ifdefined\CtxGraniteMaxPrompt\input{sections/results_e7}\fi
-\ifdefined\OutLenBOneMaxDevPct\input{sections/results_e8}\fi
-\ifdefined\OpenVsClosedPctMedian\input{sections/results_e9}\fi
+% Extensions: each subsection appears once every macro it uses exists (\Ready<Name>, set by jpt.paper).
+\ifdefined\ReadyContext\input{sections/results_e7}\fi
+\ifdefined\ReadyOutLen\input{sections/results_e8}\fi
+\ifdefined\ReadyOpen\input{sections/results_e9}\fi

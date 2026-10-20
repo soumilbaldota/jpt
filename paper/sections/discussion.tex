@@ -29,8 +29,8 @@ Our idle-subtracted values remove the board's idle draw, but not that of the res
 
 \paragraph{Workload.} The main grid gives every request exactly 1{,}024 prompt and 1{,}024 output
 tokens at fixed concurrency, to isolate the three factors. The extensions test how far that
-carries: prompt length\ifdefined\CtxGraniteMaxPrompt{} (Sec.~\ref{sec:context})\fi, output
-length\ifdefined\OutLenBOneMaxDevPct{} (Sec.~\ref{sec:outlen})\fi, Poisson arrivals\ifdefined\OpenVsClosedPctMedian{}
+carries: prompt length\ifdefined\ReadyContext{} (Sec.~\ref{sec:context})\fi, output
+length\ifdefined\ReadyOutLen{} (Sec.~\ref{sec:outlen})\fi, Poisson arrivals\ifdefined\ReadyOpen{}
 (Sec.~\ref{sec:openloop})\fi{} and latency targets (Sec.~\ref{sec:slo}). They still vary one thing at a
 time. Within a run all requests have the same lengths, there is no prefix reuse, arrivals are
 Poisson rather than a production trace, and the scale-out experiments stop at two GPUs in one

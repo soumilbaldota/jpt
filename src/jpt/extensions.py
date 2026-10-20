@@ -144,6 +144,7 @@ def openloop_table(s: pd.DataFrame, grid: pd.DataFrame) -> pd.DataFrame:
                      "mean_power_w": r.mean_power_w_mean, "idle_power_w": r.idle_power_w_mean,
                      "ttft_p50_s": r.ttft_p50_s_mean, "ttft_p90_s": r.ttft_p90_s_mean,
                      "tpot_p50_ms": 1e3 * r.tpot_p50_s_mean, "tpot_p90_ms": 1e3 * r.tpot_p90_s_mean,
+                     "waiting_mean": getattr(r, "vllm_waiting_mean_mean", np.nan),
                      "closed_loop_j_at_same_concurrency": closed,
                      "open_over_closed": r.j_per_output_token_mean / closed if closed == closed else np.nan,
                      "n_reps": r.n_reps})
