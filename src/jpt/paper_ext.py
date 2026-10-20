@@ -5,6 +5,7 @@ Every block runs only when its CSV has data, so the paper builds while experimen
 from __future__ import annotations
 
 import shutil
+from fractions import Fraction
 from pathlib import Path
 
 import pandas as pd
@@ -93,6 +94,19 @@ def generate(an: Path, paper: Path, M: dict, macro_name, fmt, esc, table, model_
     sweeps(ext, M, macro_name, fmt)
     scaleout(ext, M, macro_name, fmt)
 
+    # ---------------------------------------------------------------- provenance of the extension runs
+    prov = _read(ext / "provenance.csv")
+    if not prov.empty:
+        M["NExtRuns"] = str(int(prov.n_runs.sum()))
+        nb = prov.binary_sha256.nunique()
+        M["ExtBinariesPhrase"] = "one harness binary" if nb == 1 else f"{nb} harness binaries"
+        M["ExtBinaries"] = ", ".join(rf"\texttt{{{b}}}" for b in sorted(prov.binary_sha256.dropna().unique()))
+        dirty = prov[prov.git_dirty.fillna(False).astype(bool)]
+        M["NExtDirtyRuns"] = str(int(dirty.n_runs.sum()))
+        # `git status --porcelain` lines ("M src/jpt/extensions.py"), one per file
+        files = sorted({ln.split()[-1] for x in dirty.dirty_files.dropna() for ln in str(x).splitlines() if ln.strip()})
+        M["ExtDirtyFiles"] = ", ".join(rf"\texttt{{{esc(f)}}}" for f in files) or "none"
+
     # ---------------------------------------------------------------- figures
     (paper / "figures").mkdir(parents=True, exist_ok=True)
     for f in (ext / "figures").glob("*.png"):
@@ -116,6 +130,12 @@ def _range(M: dict, k: str, s: pd.Series, fmt, digits=3):
     if len(s):
         M[k + "Min"], M[k + "Max"], M[k + "Median"] = fmt(s.min(), digits), fmt(s.max(), digits), fmt(s.median(), digits)
         M[k + "N"] = str(len(s))
+
+
+def _load(x: float) -> str:
+    """Offered load as a fraction when it is one (0.0625 -> 1/16, 0.75 -> 3/4), else decimal (0.9)."""
+    f = Fraction(float(x)).limit_denominator(64)
+    return f"{f.numerator}/{f.denominator}" if f.denominator in (2, 4, 8, 16, 32, 64) and abs(f - x) < 1e-9 else f"{x:g}"
 
 
 def sweeps(ext: Path, M: dict, macro_name, fmt):
@@ -184,19 +204,37 @@ def sweeps(ext: Path, M: dict, macro_name, fmt):
     if not opn.empty:
         g = ["gpu", "model", "precision"]
         dev = 100 * (opn.open_over_closed - 1)
-        _range(M, "OpenVsClosedPct", dev.dropna(), lambda x, d: f"{x:+.0f}")
+        signed = lambda x, d: f"{x:+.0f}".replace("-", "$-$")  # noqa: E731  (a math minus, not a hyphen)
+        _range(M, "OpenVsClosedPct", dev.dropna(), signed)
         lo_load, hi_load = opn.load.min(), opn.load.max()
-        M["OpenLowLoad"], M["OpenHighLoad"] = f"{lo_load:g}", f"{hi_load:g}"
+        M["OpenLowLoad"], M["OpenHighLoad"] = _load(lo_load), _load(hi_load)
+        _range(M, "OpenVsClosedLowPct", dev[opn.load == lo_load].dropna(), signed)
+        _range(M, "OpenVsClosedHighPct", dev[opn.load == hi_load].dropna(), signed)
         _range(M, "OpenLowLoadPenalty", _ratio(opn, g, "load", lo_load, hi_load, "j_per_output_token"), fmt)
+        _range(M, "OpenLowLoadConc", opn[opn.load == lo_load].effective_concurrency, lambda x, d: fmt(x, 2))
         for gpu, t in opn[opn.load == lo_load].groupby("gpu"):
             M[macro_name("OpenLowLoadPower", gpu, "Min")] = fmt(t.mean_power_w.min(), 3)
             M[macro_name("OpenLowLoadPower", gpu, "Max")] = fmt(t.mean_power_w.max(), 3)
             M[macro_name("OpenLowLoadConc", gpu, "Max")] = fmt(t.effective_concurrency.max(), 2)
-        M["OpenTtftNinetyMaxS"] = fmt(opn.ttft_p90_s.max(), 2)
+        # TTFT stays flat below the highest load and jumps at it (queueing behind the 64-sequence cap)
+        below = opn[opn.load < hi_load]
+        if len(below):
+            M["OpenTtftNinetyBelowHighMaxS"] = fmt(below.ttft_p90_s.max(), 2)
+            M["OpenBelowHighLoad"] = _load(below.load.max())
+        _range(M, "OpenTtftNinetyHighS", opn[opn.load == hi_load].ttft_p90_s, lambda x, d: fmt(x, 2))
         # open-loop latency target: lowest J/token over loads with p90 TPOT <= 25 ms, BF16 vs INT4
-        ok = opn[opn.tpot_p90_ms <= 25].groupby(g).j_per_output_token.min().unstack("precision")
+        meets = opn[opn.tpot_p90_ms <= 25]
+        ok = meets.groupby(g).j_per_output_token.min().unstack("precision")
         if {"bf16", "int4"} <= set(ok.columns):
             _range(M, "OpenSloTwoFivePrecRatio", (ok.bf16 / ok.int4).dropna(), fmt)
+        pairs = opn.groupby(["gpu", "model"]).precision.agg(set)
+        both = pairs[pairs.apply(lambda s: {"bf16", "int4"} <= s)].index
+        if len(both):
+            met = set(map(tuple, meets[["gpu", "model", "precision"]].drop_duplicates().values))
+            M["OpenSloTwoFiveN"] = str(len(both))
+            M["OpenSloTwoFiveBfNone"] = str(sum((gp, m, "bf16") not in met for gp, m in both))
+            hi_int = meets[meets.precision == "int4"].groupby(["gpu", "model"]).load.max()
+            _range(M, "OpenSloTwoFiveIntMaxLoad", hi_int, lambda x, d: _load(x))
 
 
 def scaleout(ext: Path, M: dict, macro_name, fmt):

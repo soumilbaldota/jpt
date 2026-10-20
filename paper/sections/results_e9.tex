@@ -8,12 +8,29 @@
 \end{figure}
 A real service does not choose its batch: arrivals do. E9 offers Poisson traffic at
 \OpenLowLoad{} to \OpenHighLoad{} of each configuration's batch-64 capacity (Fig.~\ref{fig:openloop}).
-\Jt{} under open-loop load equals the closed-loop \Jt{} at the same realised concurrency (time-weighted
-number of requests in flight) within \OpenVsClosedPctMin{} to \OpenVsClosedPctMax\% (median
-\OpenVsClosedPctMedian\%), so the batch curves of Sec.~\ref{sec:q1} carry over once the batch is
-read as the average concurrency that the load produces. At \OpenLowLoad{} of capacity the server
-holds about one request at a time and \Jt{} is \OpenLowLoadPenaltyMin--\OpenLowLoadPenaltyMax$\times$ that at
-\OpenHighLoad{}, although the A6000 still draws \OpenLowLoadPowerASixZeroZeroZeroMin--\OpenLowLoadPowerASixZeroZeroZeroMax\,W.
-The p90 time to first token stays below \OpenTtftNinetyMaxS\,s up to \OpenHighLoad{} of capacity.
-For a deployment, utilisation is therefore the batching lever: the same hardware and precision
-cost an order of magnitude more per token at low load.
+\Jt{} under open-loop load is close to the closed-loop \Jt{} at the same realised concurrency
+(time-weighted number of requests in flight, interpolated log-log between measured batches): the
+difference is \OpenVsClosedPctMin{} to \OpenVsClosedPctMax\% (median \OpenVsClosedPctMedian\%). So the
+batch curves of Sec.~\ref{sec:q1} carry over once the batch is read as the average concurrency that
+the load produces. The residual follows the load: a median of \OpenVsClosedLowPctMedian\%
+(\OpenVsClosedLowPctMin{} to \OpenVsClosedLowPctMax\%) at \OpenLowLoad{} of capacity and
+\OpenVsClosedHighPctMedian\% (\OpenVsClosedHighPctMin{} to \OpenVsClosedHighPctMax\%) at \OpenHighLoad. This is
+consistent with how the load fluctuates. At low load the server idles at low power between
+requests and serves a few at once when they overlap, which is cheaper than holding the same mean
+concurrency steadily; at high load the concurrency fluctuates on a throughput curve that is already
+flattening, which is dearer. At \OpenLowLoad{} of capacity the server holds
+\OpenLowLoadConcMin--\OpenLowLoadConcMax{} requests on average and \Jt{} is
+\OpenLowLoadPenaltyMin--\OpenLowLoadPenaltyMax$\times$ that at \OpenHighLoad{}, although the A6000 still draws
+\OpenLowLoadPowerASixZeroZeroZeroMin--\OpenLowLoadPowerASixZeroZeroZeroMax\,W. For a deployment,
+utilisation is therefore the batching lever: the same hardware and precision cost an order of
+magnitude more per token at low load.
+
+Latency follows the same curve. The p90 time to first token stays below
+\OpenTtftNinetyBelowHighMaxS\,s up to \OpenBelowHighLoad{} of capacity and rises to
+\OpenTtftNinetyHighSMin--\OpenTtftNinetyHighSMax\,s at \OpenHighLoad, where bursts exceed the 64-sequence
+limit and requests queue.
+\ifdefined\OpenSloTwoFiveN
+With a 25\,ms p90 TPOT target, BF16 meets it at no load for \OpenSloTwoFiveBfNone{} of
+\OpenSloTwoFiveN{} GPU--model pairs, while INT4 meets it up to \OpenSloTwoFiveIntMaxLoadMin--\OpenSloTwoFiveIntMaxLoadMax{} of
+capacity, the open-loop counterpart of Sec.~\ref{sec:slo}.
+\fi

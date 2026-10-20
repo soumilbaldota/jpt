@@ -7,6 +7,7 @@ Run after `python -m jpt.analyze` and `python -m jpt.published compare --all`.
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import math
 import re
@@ -450,10 +451,14 @@ def main(argv=None):
         (PAPER / "tables" / "j_per_token.tex").write_text("\n".join(lines) + "\n")
     if not sh.empty:
         s = sh.copy()
-        s["target"] = s.target.astype(str)
         s = s.sort_values("total_ratio", ascending=False).groupby("model").head(4)
-        rows = [[MODEL_LABEL.get(r.model, r.model).split("-")[0], esc(r.target), fmt(r.total_ratio, 3), fmt(r.gpu_factor, 3),
-                 fmt(r.precision_factor, 3), fmt(r.batch_factor, 3)] for r in s.itertuples()]
+
+        def target(t: str) -> str:  # "('l40s', 'int4', 64)" -> "L40S, INT4, 64"
+            g, prec, b = ast.literal_eval(t) if isinstance(t, str) else t
+            return esc(f"{GPU_LABEL.get(g, g)}, {prec.upper()}, {b}")
+
+        rows = [[MODEL_LABEL.get(r.model, r.model).split("-")[0], target(r.target), f"{r.total_ratio:.1f}",
+                 f"{r.gpu_factor:.2f}", f"{r.precision_factor:.2f}", f"{r.batch_factor:.1f}"] for r in s.itertuples()]
         table(PAPER / "tables" / "shapley.tex", ["Model", "Target (GPU, prec., batch)", "Total", "GPU", "Prec.", "Batch"], rows,
               "llrrrr", f"Shapley split of the J/token reduction from {GPU_LABEL[ANCHOR_GPU]}$\\cdot$BF16$\\cdot$batch 1 to the "
               "targets with the largest total reduction; the three factors multiply to the total.", "tab:shapley")
