@@ -498,10 +498,13 @@ def main(argv=None):
                          fmt(anc.our_j_per_token.iloc[0], 3) if len(anc) else "--",
                          f"{fmt(best.our_j_per_token, 3)} ({esc(GPU_LABEL.get(best.our_gpu, best.our_gpu))})",
                          fmt(best.ratio_ours_over_published, 2)])
+        pub_raw = _read(ROOT / "literature", "published_figures.csv")
+        unverified = pub_raw.empty or (pub_raw.status != "verified").any()
+        ver_note = "Published values are not yet human-verified." if unverified else "Published values verified against the source publications."
         table(PAPER / "tables" / "q2.tex", ["System", "Ref", "Boundary", "Published", GPU_LABEL[ANCHOR_GPU], "Our best (GPU)", "Ratio"],
               rows, "llllrrr", "Q2: published J/token next to our closest cell (same model where possible, closest "
               "precision and batch). Ratio = our best / published. Differences are listed in "
-              "\\texttt{published\\_comparison.csv}, not corrected. Published values are not yet human-verified.",
+              f"\\texttt{{published\\_comparison.csv}}, not corrected. {ver_note}",
               "tab:q2", wide=True)
 
     if not q2.empty:

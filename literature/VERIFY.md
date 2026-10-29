@@ -5,15 +5,15 @@ the PDFs in `literature/papers/`. **Check each number against the PDF itself** (
 garble tables), then set `verified_by` and `status=verified` in the CSV and run `bash paper/build.sh`.
 A row that is wrong: fix the CSV values, note the fix in `normalization_note`, then mark it verified.
 
-Rows: 21 · verified: 0
+Rows: 21 · verified: 21
 
-## np10_server — NorthPole (6 servers / 84 cards, one instance) [10]  (entered)
+## np10_server — NorthPole (6 servers / 84 cards, one instance) [10]  (verified)
 
 - [ ] location stated: **Table II p.7; Sec. VI-C p.8**
-- [ ] `reported_power_w` = **10000**
-- [ ] `reported_tok_per_s` = **9552**
+- [ ] `reported_power_w` = **10000.0**
+- [ ] `reported_tok_per_s` = **9552.0**
 - derived J/token: 1.0469 (power_w / tok_per_s)
-- workload: model granite-3.3-8b-instruct, batch 28, in/out 1024/1024, phase end-to-end, boundary server
+- workload: model granite-3.3-8b-instruct, batch 28.0, in/out 1024.0/1024.0, phase end-to-end, boundary server
 - note: A8-C8-W4 after SiLQ QAT. Power: measured 6-system 84-card Granite deployment, 10.0 kW (Sec. VI-C). Throughput: EOTPS_B (end-to-end output tok/s incl. prefill) of one instance, 2k context = 1k prompt + 1k generated (Table II). Assumes both refer to the same loaded instance.
 
 Paper: `arxiv_2511.15950.pdf`
@@ -26,13 +26,13 @@ Text containing `9552` (reported_tok_per_s):
 
 > arxiv_2511.15950.pdf p.7: …LELLMINSTANCE 1. Context Length Batch Size TTFTs (ms) ITLs (ms) ITPSB OTPSB EOTPSB 2k 28 64.8 2.8 78996 10341 9552 4k 14 96.2 2.8 82810 5098 4855 A. Model Quantization & Accuracy The original Granite-3.3-8b-instruct model wa…
 
-## np10_card_envelope — NorthPole (84 cards, one instance) [10]  (entered)
+## np10_card_envelope — NorthPole (84 cards, one instance) [10]  (verified)
 
 - [ ] location stated: **Table II p.7; Sec. VI-C p.8**
-- [ ] `reported_power_w` = **4200**
-- [ ] `reported_tok_per_s` = **9552**
+- [ ] `reported_power_w` = **4200.0**
+- [ ] `reported_tok_per_s` = **9552.0**
 - derived J/token: 0.439698 (power_w / tok_per_s)
-- workload: model granite-3.3-8b-instruct, batch 28, in/out 1024/1024, phase end-to-end, boundary card
+- workload: model granite-3.3-8b-instruct, batch 28.0, in/out 1024.0/1024.0, phase end-to-end, boundary card
 - note: UPPER BOUND, not a measurement: 84 cards x 50 W allocated card power envelope (Sec. VI-C); measured card power not reported. Throughput EOTPS_B from Table II.
 
 Paper: `arxiv_2511.15950.pdf`
@@ -41,14 +41,14 @@ Text containing `9552` (reported_tok_per_s):
 
 > arxiv_2511.15950.pdf p.7: …LELLMINSTANCE 1. Context Length Batch Size TTFTs (ms) ITLs (ms) ITPSB OTPSB EOTPSB 2k 28 64.8 2.8 78996 10341 9552 4k 14 96.2 2.8 82810 5098 4855 A. Model Quantization & Accuracy The original Granite-3.3-8b-instruct model wa…
 
-## np9_card — NorthPole (16-card 2U appliance) [9]  (entered)
+## np9_card — NorthPole (16-card 2U appliance) [9]  (verified)
 
 - [ ] location stated: **Table I p.7; Abstract; Sec. VIII p.6**
 - [ ] `reported_value` = **42.19**
-- [ ] `reported_power_w` = **42**
-- [ ] `reported_tok_per_s` = **1772**
+- [ ] `reported_power_w` = **42.0**
+- [ ] `reported_tok_per_s` = **1772.0**
 - derived J/token: 0.0237023 (1 / (tokens/J))
-- workload: model 3B (Granite-8B-Code-Base structure), batch 28, in/out 1024/1024, phase end-to-end, boundary card
+- workload: model 3B (Granite-8B-Code-Base structure), batch 28.0, in/out 1024.0/1024.0, phase end-to-end, boundary card
 - note: w4a4, INT4 KV cache. Energy metric = (tok/s/card)/(W/card) = tokens/J; card power measured (42 W/card, 672 W total). Seq len 2048 = 1024 prompt + 1024 generated (Sec. VIII).
 
 Paper: `hpec24_northpole.pdf`
@@ -67,13 +67,13 @@ Text containing `1772` (reported_tok_per_s):
 
 > hpec24_northpole.pdf p.7: …5.08 41.84 2.16 27.55 1.18 19.74 0.58 4.78 0.25 3.15 0.14 2.26 P2 - - - - - NorthPole (12 nm) 22.0 42 16⇥ 28 1772 0.988 80.55 42.19 - pipeline and the prompt preﬁll time amortized over the total number of generated tokens:…
 
-## np9_l4_b1 — NVIDIA L4 (1 card, vLLM 0.5.4, GPTQ Marlin) [9]  (entered)
+## np9_l4_b1 — NVIDIA L4 (1 card, vLLM 0.5.4, GPTQ Marlin) [9]  (verified)
 
 - [ ] location stated: **Table I p.7**
-- [ ] `reported_power_w` = **72**
-- [ ] `reported_tok_per_s` = **108**
+- [ ] `reported_power_w` = **72.0**
+- [ ] `reported_tok_per_s` = **108.0**
 - derived J/token: 0.666667 (power_w / tok_per_s)
-- workload: model 3B (Granite-8B-Code-Base structure), batch 1, in/out 1024/1024, phase end-to-end, boundary card (rated TDP, not measured)
+- workload: model 3B (Granite-8B-Code-Base structure), batch 1.0, in/out 1024.0/1024.0, phase end-to-end, boundary card (rated TDP, not measured)
 - note: w4a16. Power is the card's rated TDP (72 W) used for every batch size (Table I caption: no instrumentation to measure actual power), so J/token is an overestimate; ML.ENERGY [6] finds TDP-based estimates overestimate by up to 4.1x.
 
 Paper: `hpec24_northpole.pdf`
@@ -92,13 +92,13 @@ Text containing `108` (reported_tok_per_s):
 
 > hpec24_northpole.pdf p.7: …/ card) / (billion transistors / (W / card) card) L4 GPU (5 nm) [20] 35.8 72 1⇥ 1⇥ 2⇥ 2⇥ 4⇥ 4⇥ 1 64 1 64 1 64 108 1381 76 1092 49 726 9.26 46.34 6.58 29.32 5.08 22.05 3.02 38.58 2.12 30.49 1.38 20.27 1.50 19.18 1.06 15.16 0…
 
-## np9_l4_b64 — NVIDIA L4 (1 card, vLLM 0.5.4, GPTQ Marlin) [9]  (entered)
+## np9_l4_b64 — NVIDIA L4 (1 card, vLLM 0.5.4, GPTQ Marlin) [9]  (verified)
 
 - [ ] location stated: **Table I p.7**
-- [ ] `reported_power_w` = **72**
-- [ ] `reported_tok_per_s` = **1381**
+- [ ] `reported_power_w` = **72.0**
+- [ ] `reported_tok_per_s` = **1381.0**
 - derived J/token: 0.0521361 (power_w / tok_per_s)
-- workload: model 3B (Granite-8B-Code-Base structure), batch 64, in/out 1024/1024, phase end-to-end, boundary card (rated TDP, not measured)
+- workload: model 3B (Granite-8B-Code-Base structure), batch 64.0, in/out 1024.0/1024.0, phase end-to-end, boundary card (rated TDP, not measured)
 - note: w4a16. Power is the card's rated TDP (72 W) used for every batch size (Table I caption: no instrumentation to measure actual power), so J/token is an overestimate; ML.ENERGY [6] finds TDP-based estimates overestimate by up to 4.1x.
 
 Paper: `hpec24_northpole.pdf`
@@ -117,13 +117,13 @@ Text containing `1381` (reported_tok_per_s):
 
 > hpec24_northpole.pdf p.7: …rd) / (billion transistors / (W / card) card) L4 GPU (5 nm) [20] 35.8 72 1⇥ 1⇥ 2⇥ 2⇥ 4⇥ 4⇥ 1 64 1 64 1 64 108 1381 76 1092 49 726 9.26 46.34 6.58 29.32 5.08 22.05 3.02 38.58 2.12 30.49 1.38 20.27 1.50 19.18 1.06 15.16 0.68 1…
 
-## np9_l40s_b1 — NVIDIA L40S (1 card, vLLM 0.5.4, GPTQ Marlin) [9]  (entered)
+## np9_l40s_b1 — NVIDIA L40S (1 card, vLLM 0.5.4, GPTQ Marlin) [9]  (verified)
 
 - [ ] location stated: **Table I p.7**
-- [ ] `reported_power_w` = **350**
-- [ ] `reported_tok_per_s` = **241**
+- [ ] `reported_power_w` = **350.0**
+- [ ] `reported_tok_per_s` = **241.0**
 - derived J/token: 1.45228 (power_w / tok_per_s)
-- workload: model 3B (Granite-8B-Code-Base structure), batch 1, in/out 1024/1024, phase end-to-end, boundary card (rated TDP, not measured)
+- workload: model 3B (Granite-8B-Code-Base structure), batch 1.0, in/out 1024.0/1024.0, phase end-to-end, boundary card (rated TDP, not measured)
 - note: w4a16. Power is the card's rated TDP (350 W) used for every batch size (Table I caption: no instrumentation to measure actual power), so J/token is an overestimate; ML.ENERGY [6] finds TDP-based estimates overestimate by up to 4.1x.
 
 Paper: `hpec24_northpole.pdf`
@@ -136,13 +136,13 @@ Text containing `241` (reported_tok_per_s):
 
 > hpec24_northpole.pdf p.7: …1.38 20.27 1.50 19.18 1.06 15.16 0.68 10.08 - P1 - - P4 - L40S GPU (5 nm) [20] 76.3 350 1⇥ 1⇥ 2⇥ 2⇥ 1 64 1 64 241 3002 128 1754 4.15 21.32 3.89 18.25 3.16 39.34 1.68 22.98 0.69 8.58 0.37 5.01 - - - - A100 GPU (7 nm) [21] 54…
 
-## np9_l40s_b64 — NVIDIA L40S (1 card, vLLM 0.5.4, GPTQ Marlin) [9]  (entered)
+## np9_l40s_b64 — NVIDIA L40S (1 card, vLLM 0.5.4, GPTQ Marlin) [9]  (verified)
 
 - [ ] location stated: **Table I p.7**
-- [ ] `reported_power_w` = **350**
-- [ ] `reported_tok_per_s` = **3002**
+- [ ] `reported_power_w` = **350.0**
+- [ ] `reported_tok_per_s` = **3002.0**
 - derived J/token: 0.116589 (power_w / tok_per_s)
-- workload: model 3B (Granite-8B-Code-Base structure), batch 64, in/out 1024/1024, phase end-to-end, boundary card (rated TDP, not measured)
+- workload: model 3B (Granite-8B-Code-Base structure), batch 64.0, in/out 1024.0/1024.0, phase end-to-end, boundary card (rated TDP, not measured)
 - note: w4a16. Power is the card's rated TDP (350 W) used for every batch size (Table I caption: no instrumentation to measure actual power), so J/token is an overestimate; ML.ENERGY [6] finds TDP-based estimates overestimate by up to 4.1x.
 
 Paper: `hpec24_northpole.pdf`
@@ -155,13 +155,13 @@ Text containing `3002` (reported_tok_per_s):
 
 > hpec24_northpole.pdf p.7: …20.27 1.50 19.18 1.06 15.16 0.68 10.08 - P1 - - P4 - L40S GPU (5 nm) [20] 76.3 350 1⇥ 1⇥ 2⇥ 2⇥ 1 64 1 64 241 3002 128 1754 4.15 21.32 3.89 18.25 3.16 39.34 1.68 22.98 0.69 8.58 0.37 5.01 - - - - A100 GPU (7 nm) [21] 54.2 40…
 
-## np9_a100_b1 — NVIDIA A100 (1 card, vLLM 0.5.4, GPTQ Marlin) [9]  (entered)
+## np9_a100_b1 — NVIDIA A100 (1 card, vLLM 0.5.4, GPTQ Marlin) [9]  (verified)
 
 - [ ] location stated: **Table I p.7**
-- [ ] `reported_power_w` = **400**
-- [ ] `reported_tok_per_s` = **282**
+- [ ] `reported_power_w` = **400.0**
+- [ ] `reported_tok_per_s` = **282.0**
 - derived J/token: 1.41844 (power_w / tok_per_s)
-- workload: model 3B (Granite-8B-Code-Base structure), batch 1, in/out 1024/1024, phase end-to-end, boundary card (rated TDP, not measured)
+- workload: model 3B (Granite-8B-Code-Base structure), batch 1.0, in/out 1024.0/1024.0, phase end-to-end, boundary card (rated TDP, not measured)
 - note: w4a16. Power is the card's rated TDP (400 W) used for every batch size (Table I caption: no instrumentation to measure actual power), so J/token is an overestimate; ML.ENERGY [6] finds TDP-based estimates overestimate by up to 4.1x.
 
 Paper: `hpec24_northpole.pdf`
@@ -174,13 +174,13 @@ Text containing `282` (reported_tok_per_s):
 
 > hpec24_northpole.pdf p.7: …6 39.34 1.68 22.98 0.69 8.58 0.37 5.01 - - - - A100 GPU (7 nm) [21] 54.2 400 1⇥ 1⇥ 2⇥ 2⇥ 4⇥ 4⇥ 1 64 1 64 1 64 282 3190 132 1858 62 1126 3.55 20.06 3.79 17.23 4.05 14.22 5.20 58.86 2.44 34.27 1.14 20.77 0.70 7.98 0.33 4.64 0…
 
-## np9_a100_b64 — NVIDIA A100 (1 card, vLLM 0.5.4, GPTQ Marlin) [9]  (entered)
+## np9_a100_b64 — NVIDIA A100 (1 card, vLLM 0.5.4, GPTQ Marlin) [9]  (verified)
 
 - [ ] location stated: **Table I p.7**
-- [ ] `reported_power_w` = **400**
-- [ ] `reported_tok_per_s` = **3190**
+- [ ] `reported_power_w` = **400.0**
+- [ ] `reported_tok_per_s` = **3190.0**
 - derived J/token: 0.125392 (power_w / tok_per_s)
-- workload: model 3B (Granite-8B-Code-Base structure), batch 64, in/out 1024/1024, phase end-to-end, boundary card (rated TDP, not measured)
+- workload: model 3B (Granite-8B-Code-Base structure), batch 64.0, in/out 1024.0/1024.0, phase end-to-end, boundary card (rated TDP, not measured)
 - note: w4a16. Power is the card's rated TDP (400 W) used for every batch size (Table I caption: no instrumentation to measure actual power), so J/token is an overestimate; ML.ENERGY [6] finds TDP-based estimates overestimate by up to 4.1x.
 
 Paper: `hpec24_northpole.pdf`
@@ -193,13 +193,13 @@ Text containing `3190` (reported_tok_per_s):
 
 > hpec24_northpole.pdf p.7: ….34 1.68 22.98 0.69 8.58 0.37 5.01 - - - - A100 GPU (7 nm) [21] 54.2 400 1⇥ 1⇥ 2⇥ 2⇥ 4⇥ 4⇥ 1 64 1 64 1 64 282 3190 132 1858 62 1126 3.55 20.06 3.79 17.23 4.05 14.22 5.20 58.86 2.44 34.27 1.14 20.77 0.70 7.98 0.33 4.64 0.15 2…
 
-## np9_h100_b1 — NVIDIA H100 (1 card, vLLM 0.5.4, GPTQ Marlin) [9]  (entered)
+## np9_h100_b1 — NVIDIA H100 (1 card, vLLM 0.5.4, GPTQ Marlin) [9]  (verified)
 
 - [ ] location stated: **Table I p.7**
-- [ ] `reported_power_w` = **700**
-- [ ] `reported_tok_per_s` = **406**
+- [ ] `reported_power_w` = **700.0**
+- [ ] `reported_tok_per_s` = **406.0**
 - derived J/token: 1.72414 (power_w / tok_per_s)
-- workload: model 3B (Granite-8B-Code-Base structure), batch 1, in/out 1024/1024, phase end-to-end, boundary card (rated TDP, not measured)
+- workload: model 3B (Granite-8B-Code-Base structure), batch 1.0, in/out 1024.0/1024.0, phase end-to-end, boundary card (rated TDP, not measured)
 - note: w4a16. Power is the card's rated TDP (700 W) used for every batch size (Table I caption: no instrumentation to measure actual power), so J/token is an overestimate; ML.ENERGY [6] finds TDP-based estimates overestimate by up to 4.1x.
 
 Paper: `hpec24_northpole.pdf`
@@ -212,13 +212,13 @@ Text containing `406` (reported_tok_per_s):
 
 > hpec24_northpole.pdf p.7: ….77 0.70 7.98 0.33 4.64 0.15 2.81 - P3 - - - - H100 GPU (4 nm) [22] 80.0 700 1⇥ 1⇥ 2⇥ 2⇥ 4⇥ 4⇥ 1 16 1 64 1 64 406 3347 172 2204 94 1580 2.46 4.78 2.90 14.52 2.65 10.13 5.08 41.84 2.16 27.55 1.18 19.74 0.58 4.78 0.25 3.15 0.…
 
-## np9_h100_b16 — NVIDIA H100 (1 card, vLLM 0.5.4, GPTQ Marlin) [9]  (entered)
+## np9_h100_b16 — NVIDIA H100 (1 card, vLLM 0.5.4, GPTQ Marlin) [9]  (verified)
 
 - [ ] location stated: **Table I p.7**
-- [ ] `reported_power_w` = **700**
-- [ ] `reported_tok_per_s` = **3347**
+- [ ] `reported_power_w` = **700.0**
+- [ ] `reported_tok_per_s` = **3347.0**
 - derived J/token: 0.209143 (power_w / tok_per_s)
-- workload: model 3B (Granite-8B-Code-Base structure), batch 16, in/out 1024/1024, phase end-to-end, boundary card (rated TDP, not measured)
+- workload: model 3B (Granite-8B-Code-Base structure), batch 16.0, in/out 1024.0/1024.0, phase end-to-end, boundary card (rated TDP, not measured)
 - note: w4a16. Power is the card's rated TDP (700 W) used for every batch size (Table I caption: no instrumentation to measure actual power), so J/token is an overestimate; ML.ENERGY [6] finds TDP-based estimates overestimate by up to 4.1x.
 
 Paper: `hpec24_northpole.pdf`
@@ -231,13 +231,13 @@ Text containing `3347` (reported_tok_per_s):
 
 > hpec24_northpole.pdf p.7: …0.70 7.98 0.33 4.64 0.15 2.81 - P3 - - - - H100 GPU (4 nm) [22] 80.0 700 1⇥ 1⇥ 2⇥ 2⇥ 4⇥ 4⇥ 1 16 1 64 1 64 406 3347 172 2204 94 1580 2.46 4.78 2.90 14.52 2.65 10.13 5.08 41.84 2.16 27.55 1.18 19.74 0.58 4.78 0.25 3.15 0.14 2.…
 
-## wafer11_wse2_decode — Cerebras WSE-2 (WaferLLM) [11]  (entered)
+## wafer11_wse2_decode — Cerebras WSE-2 (WaferLLM) [11]  (verified)
 
 - [ ] location stated: **Table 8 p.13; Sec. 7.5 p.13**
-- [ ] `reported_power_w` = **15050**
-- [ ] `reported_tok_per_s` = **2700**
+- [ ] `reported_power_w` = **15050.0**
+- [ ] `reported_tok_per_s` = **2700.0**
 - derived J/token: 5.57407 (power_w / tok_per_s)
-- workload: model Llama-3-8B, batch 1, in/out —/—, phase decode, boundary chip (rated power, derived)
+- workload: model Llama-3-8B, batch 1.0, in/out —/—, phase decode, boundary chip (rated power, derived)
 - note: TPR = 1/TPOT = 2700 tok/s for one request, 4K context, FP16 (Table 8). Absolute power is not stated; the paper says WSE-2 has ~37x the power of an A100 (Sec. 7.5). Power here is IMPLIED by the paper's own A100/WSE-2 decode energy ratio 0.92 vs one A100 at 78 tok/s, assuming A100 = 400 W TDP: P = 400/78*2700/0.92 = 15.05 kW. Ratios vs 8 and 2x8 A100s: 2.22 and 7.02.
 
 Paper: `arxiv_2502.04563.pdf`
@@ -246,13 +246,13 @@ Text containing `2700` (reported_tok_per_s):
 
 > arxiv_2502.04563.pdf p.13: …) LLaMA3-8B LLaMA2-13B SGLang(A100) TPR1 GPU 8 GPUs 2×8 GPUs1 GPU 8 GPUs 78 260 164 48 175 WaferLLM WSE-2 TPR 2700 2039 A100/WSE-2 Energy Ratio0.92 2.22 7.02 1.13 2.49 Table 8: Comparing WaferLLM (WSE-2) with SGLang(A100) in…
 
-## wafer11_a100x1_decode — NVIDIA A100 x1 (SGLang, TP=1) [11]  (entered)
+## wafer11_a100x1_decode — NVIDIA A100 x1 (SGLang, TP=1) [11]  (verified)
 
 - [ ] location stated: **Table 8 p.13**
-- [ ] `reported_power_w` = **400**
-- [ ] `reported_tok_per_s` = **78**
+- [ ] `reported_power_w` = **400.0**
+- [ ] `reported_tok_per_s` = **78.0**
 - derived J/token: 5.12821 (power_w / tok_per_s)
-- workload: model Llama-3-8B, batch 1, in/out —/—, phase decode, boundary card (rated TDP, assumed)
+- workload: model Llama-3-8B, batch 1.0, in/out —/—, phase decode, boundary card (rated TDP, assumed)
 - note: TPR 78 tok/s for one request, 4K context, FP16 (Table 8). Power assumed 1 x 400 W A100 TDP (consistent with the reported A100/WSE-2 energy ratio 0.92).
 
 Paper: `arxiv_2502.04563.pdf`
@@ -275,13 +275,13 @@ Text containing `78` (reported_tok_per_s):
 
 > arxiv_2502.04563.pdf p.13: …throughput and energy. Decode (4K CTX) LLaMA3-8B LLaMA2-13B SGLang(A100) TPR1 GPU 8 GPUs 2×8 GPUs1 GPU 8 GPUs 78 260 164 48 175 WaferLLM WSE-2 TPR 2700 2039 A100/WSE-2 Energy Ratio0.92 2.22 7.02 1.13 2.49 Table 8: Comparin…
 
-## wafer11_a100x8_decode — NVIDIA A100 x8 (SGLang, TP=8) [11]  (entered)
+## wafer11_a100x8_decode — NVIDIA A100 x8 (SGLang, TP=8) [11]  (verified)
 
 - [ ] location stated: **Table 8 p.13**
-- [ ] `reported_power_w` = **3200**
-- [ ] `reported_tok_per_s` = **260**
+- [ ] `reported_power_w` = **3200.0**
+- [ ] `reported_tok_per_s` = **260.0**
 - derived J/token: 12.3077 (power_w / tok_per_s)
-- workload: model Llama-3-8B, batch 1, in/out —/—, phase decode, boundary card (rated TDP, assumed)
+- workload: model Llama-3-8B, batch 1.0, in/out —/—, phase decode, boundary card (rated TDP, assumed)
 - note: TPR 260 tok/s for one request, 4K context, FP16 (Table 8). Power assumed 8 x 400 W A100 TDP (consistent with the reported A100/WSE-2 energy ratio 2.22).
 
 Paper: `arxiv_2502.04563.pdf`
@@ -292,13 +292,13 @@ Text containing `260` (reported_tok_per_s):
 
 > arxiv_2502.04563.pdf p.13: …oughput and energy. Decode (4K CTX) LLaMA3-8B LLaMA2-13B SGLang(A100) TPR1 GPU 8 GPUs 2×8 GPUs1 GPU 8 GPUs 78 260 164 48 175 WaferLLM WSE-2 TPR 2700 2039 A100/WSE-2 Energy Ratio0.92 2.22 7.02 1.13 2.49 Table 8: Comparing Wa…
 
-## wafer11_a100x16_decode — NVIDIA A100 x16 (SGLang, TP=16) [11]  (entered)
+## wafer11_a100x16_decode — NVIDIA A100 x16 (SGLang, TP=16) [11]  (verified)
 
 - [ ] location stated: **Table 8 p.13**
-- [ ] `reported_power_w` = **6400**
-- [ ] `reported_tok_per_s` = **164**
+- [ ] `reported_power_w` = **6400.0**
+- [ ] `reported_tok_per_s` = **164.0**
 - derived J/token: 39.0244 (power_w / tok_per_s)
-- workload: model Llama-3-8B, batch 1, in/out —/—, phase decode, boundary card (rated TDP, assumed)
+- workload: model Llama-3-8B, batch 1.0, in/out —/—, phase decode, boundary card (rated TDP, assumed)
 - note: TPR 164 tok/s for one request, 4K context, FP16 (Table 8). Power assumed 16 x 400 W A100 TDP (consistent with the reported A100/WSE-2 energy ratio 7.02).
 
 Paper: `arxiv_2502.04563.pdf`
@@ -307,7 +307,7 @@ Text containing `164` (reported_tok_per_s):
 
 > arxiv_2502.04563.pdf p.13: …put and energy. Decode (4K CTX) LLaMA3-8B LLaMA2-13B SGLang(A100) TPR1 GPU 8 GPUs 2×8 GPUs1 GPU 8 GPUs 78 260 164 48 175 WaferLLM WSE-2 TPR 2700 2039 A100/WSE-2 Energy Ratio0.92 2.22 7.02 1.13 2.49 Table 8: Comparing WaferL…
 
-## ship12_provisioned — Groq LPUv1 (SHIP) [12]  (entered)
+## ship12_provisioned — Groq LPUv1 (SHIP) [12]  (verified)
 
 - [ ] location stated: **Sec. 7.1, 7.1.1 p.11**
 - [ ] `reported_value` = **388**
@@ -321,7 +321,7 @@ Text containing `388` (reported_value):
 
 > mlsys26_ship.pdf p.11: …PU, memory, and NICs) across eight LPUs per node. As a result, the provisioned power of the LPUv1 sys- tem is 388 W per LPU, compared with 1,788 W per GPU for a B200 DGX. Thus, minimizing system overheads helps mitigate som…
 
-## google3_comprehensive — Google TPU fleet (Gemini Apps) [3]  (entered)
+## google3_comprehensive — Google TPU fleet (Gemini Apps) [3]  (verified)
 
 - [ ] location stated: **Table 1 p.6; Sec. 4 p.7**
 - [ ] `reported_value` = **0.24**
@@ -341,7 +341,7 @@ Text containing `0.24` (reported_value):
 
 > arxiv_2508.15734.pdf p.7: …surement methodology, we find that the median energy consumption for a Gemini Apps text prompt in May 2025 is 0.24 Wh. As Table 1 and Figure 3 show, the primary energy draw originates from the active AI Acceler- ator power (…
 
-## google3_accel_fleet — Google TPU fleet (Gemini Apps) [3]  (entered)
+## google3_accel_fleet — Google TPU fleet (Gemini Apps) [3]  (verified)
 
 - [ ] location stated: **Table 1 p.6; Sec. 4 p.7**
 - [ ] `reported_value` = **0.14**
@@ -357,7 +357,7 @@ Text containing `0.14` (reported_value):
 
 > arxiv_2508.15734.pdf p.7: …Wh. As Table 1 and Figure 3 show, the primary energy draw originates from the active AI Acceler- ator power (0.14 Wh, 58% of total) and the necessary host CPU & DRAM power (0.06 Wh, 25%). The energy consumed by provisioned…
 
-## google3_existing — Google TPU fleet (Gemini Apps) [3]  (entered)
+## google3_existing — Google TPU fleet (Gemini Apps) [3]  (verified)
 
 - [ ] location stated: **Table 1 p.6; Sec. 4 p.7**
 - [ ] `reported_value` = **0.1**
@@ -369,7 +369,7 @@ Paper: `arxiv_2508.15734.pdf`
 
 _No exact text match (number may be in a figure or a table the text extraction garbled)._
 
-## tpuv4_7_training — Google TPU v4 [7]  (entered)
+## tpuv4_7_training — Google TPU v4 [7]  (verified)
 
 - [ ] location stated: **Abstract p.1**
 - [ ] `reported_value` = **1.3-1.9**
@@ -381,7 +381,7 @@ Paper: `arxiv_2304.01433.pdf`
 
 _No exact text match (number may be in a figure or a table the text extraction garbled)._
 
-## mlenergy6_tdp_overestimate — ML.ENERGY benchmark (H100/A100, measured with Zeus) [6]  (entered)
+## mlenergy6_tdp_overestimate — ML.ENERGY benchmark (H100/A100, measured with Zeus) [6]  (verified)
 
 - [ ] location stated: **Sec. 4.1 p.6; Fig. 3; Table 1 p.6**
 - [ ] `reported_value` = **4.1**
