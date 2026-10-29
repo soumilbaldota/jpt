@@ -124,6 +124,13 @@ gpus:
     tdp_w: 300
     bf16_tflops: 155
     arch: "Ampere (sm86), GDDR6, no FP8 tensor cores"
+  a100:
+    match: "A100"
+    memory_gb: 80
+    mem_bw_gbs: 2039
+    tdp_w: 400
+    bf16_tflops: 312
+    arch: "Ampere (sm80), HBM2e, no FP8 tensor cores"
   l40s:
     match: "L40S"
     memory_gb: 48
