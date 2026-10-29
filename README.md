@@ -70,6 +70,16 @@ llm-compressor and lm-eval.
 
 ## Reproduce
 
+### Standalone GPU VM (e.g. A100)
+
+To set up and run on a fresh standalone GPU VM (idempotent, skips completed steps):
+```bash
+bash scripts/setup_vm.sh          # sets up tools, .venv, harness, models, prompt pools
+bash scripts/setup_vm.sh --run    # sets up and immediately starts the BF16 inference grid
+```
+
+### Slurm Cluster (Insomnia)
+
 ```bash
 source scripts/env.sh                       # tool paths; everything lives in the repo
 bash scripts/setup_python.sh serve          # .venv: vLLM 0.30.0+cu129, Zeus, lm-eval, pandas
