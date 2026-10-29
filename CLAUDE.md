@@ -372,3 +372,27 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
 * 23:00: user moved the backup folder to My Drive: `jpt-backup` = 1yktujQPDTev85vbmBjwzwNt8A8_bVmju (script
   default; snapshots at `<folder>/<stamp>/`). User asked for all four quantized checkpoints too (FP8 + GPTQ,
   27.5 GB): `--checkpoints` copies them once to `<folder>/checkpoints/` (incremental) and rclone-checks them.
+
+### 2026-10-29 02:30 — CP13: all extension jobs complete, paper updated end-to-end (12 pages)
+* Resumed session. Inspected all slurm logs on disk (`jpt-worker_13551261..13551446.out`): all completed
+  cleanly (`worker done`). Verified status across all experiment configs (`configs/experiment.yaml`,
+  `e7_context.yaml`, `e8_output.yaml`, `e9_openloop.yaml`, `e10_tp.yaml`, `e11_moe.yaml`).
+* Every group across all experiments is **complete**:
+  - Main grid E3 + E5 + E6: 756 valid runs, 0 excluded.
+  - E7 Context length: 954 runs (8 groups), 0 excluded.
+  - E8 Output length: 195 runs (4 groups), 0 excluded.
+  - E9 Open loop: 144 runs (8 groups), 0 excluded.
+  - E10 Tensor parallel: 90 runs (3 groups), 0 excluded.
+  - E11 Mixture of Experts: 120 runs (4 groups), 0 excluded.
+  - Total runs across all experiments: **2,259 valid runs, 0 excluded**.
+* Implemented remaining items:
+  - Created `paper/sections/results_e10.tex` for Tensor Parallelism (E10), analyzing the 4–19% energy overhead
+    (median 1.09x) while halving latency, and detailing Qwen3-30B-A3B BF16 enablement on TP=2.
+  - Verified `results_e11.tex` claims against final MoE data (b1 ratio 0.45–0.63x, crossover at b4 or b16,
+    batch 1 to 28 gain 4.60–6.58x vs dense 12.3–14.4x).
+  - Updated `paper/sections/discussion.tex` to link to `sec:tp` and `sec:moe`.
+  - Re-ran `jpt.analyze`, `jpt.published`, and `jpt.paper`. All 5 extension sections are now active
+    (`\ReadyContext`, `\ReadyOutLen`, `\ReadyOpen`, `\ReadyTp`, `\ReadyMoe`).
+  - Compiled paper (`bash paper/build.sh`): 12 pages, 0 LaTeX warnings, 0 undefined references, 0 overfull boxes.
+  - Rendered preview pages (`paper/preview/page01.png`..`page12.png`).
+* Next: commit changes; optional Drive backup update (`bash scripts/backup_drive.sh`).

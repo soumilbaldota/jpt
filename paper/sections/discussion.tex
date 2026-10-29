@@ -34,7 +34,7 @@ length\ifdefined\ReadyOutLen{} (Sec.~\ref{sec:outlen})\fi, Poisson arrivals\ifde
 (Sec.~\ref{sec:openloop})\fi{} and latency targets (Sec.~\ref{sec:slo}). They still vary one thing at a
 time. Within a run all requests have the same lengths, there is no prefix reuse, arrivals are
 Poisson rather than a production trace, and the scale-out experiments stop at two GPUs in one
-node and one mixture-of-experts model. Absolute values for a real service will differ; the
+node\ifdefined\ReadyTp{} (Sec.~\ref{sec:tp})\fi{} and one mixture-of-experts model\ifdefined\ReadyMoe{} (Sec.~\ref{sec:moe})\fi. Absolute values for a real service will differ; the
 extensions show in which direction and roughly by how much.
 
 \paragraph{Published figures.} The Q2 values were transcribed from the papers with page and table
