@@ -12,7 +12,7 @@ dl() {  # key repo revision
   uvx --from "huggingface_hub[hf_xet]==0.36.0" hf download "$2" --revision "$3" --local-dir "models/$1" \
     --exclude "original/*" "*.pth" "*.bin" "*.gguf"
 }
-want() { [ $# -eq 0 ] || [[ " ${KEYS[*]} " == *" $1 "* ]]; }
+want() { [ ${#KEYS[@]} -eq 0 ] || [[ " ${KEYS[*]} " == *" $1 "* ]]; }
 KEYS=("$@")
 want granite-3.3-8b-instruct && dl granite-3.3-8b-instruct ibm-granite/granite-3.3-8b-instruct 51dd4bc2ade4059a6bd87649d68aa11e4fb2529b
 want meta-llama-3-8b && dl meta-llama-3-8b NousResearch/Meta-Llama-3-8B 315b20096dc791d381d514deb5f8bd9c8d6d3061
