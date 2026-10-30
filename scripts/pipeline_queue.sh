@@ -2,7 +2,7 @@
 # Master sequential execution queue for all remaining experiments on NVIDIA A100.
 # Automatically detects completion of previous stages, prevents GPU contention,
 # and advances sequentially through all experiment suites.
-set -euo pipefail
+set -eu
 cd /content/jpt
 source scripts/env.sh
 
@@ -11,6 +11,16 @@ mkdir -p results/logs
 
 log() {
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG_FILE"
+}
+
+run_jpt() {
+  harness/target/release/jpt "$@" || {
+    local rc=$?
+    if [ "$rc" -eq 141 ]; then
+      return 0
+    fi
+    return "$rc"
+  }
 }
 
 log "=== JPT Automated Pipeline Queue Initialized ==="
@@ -77,19 +87,19 @@ fi
 
 # Stage 2: Main Grid INT4 & E5 Ablation (int4-kv16)
 log "=== Stage 2: Running E3 INT4 Grid & E5 Ablation (int4-kv16) ==="
-harness/target/release/jpt grid --config configs/experiment.yaml --models granite-3.3-8b llama-3-8b --precisions int4 int4-kv16 2>&1 | tee -a results/logs/grid_int4.log
+run_jpt grid --config configs/experiment.yaml --models granite-3.3-8b llama-3-8b --precisions int4 int4-kv16 2>&1 | tee -a results/logs/grid_int4.log
 
 # Stage 3: E6 Memory Budget Ablation (bf16-mem24)
 log "=== Stage 3: Running E6 Memory Budget Ablation (bf16-mem24) ==="
-harness/target/release/jpt grid --config configs/experiment.yaml --models granite-3.3-8b llama-3-8b --precisions bf16-mem24 2>&1 | tee -a results/logs/grid_e6.log
+run_jpt grid --config configs/experiment.yaml --models granite-3.3-8b llama-3-8b --precisions bf16-mem24 2>&1 | tee -a results/logs/grid_e6.log
 
 # Stage 4: Workload Sensitivity - E7 Context Length Sweep
 log "=== Stage 4: Running E7 Context-Length Sweep ==="
-harness/target/release/jpt grid --config configs/e7_context.yaml 2>&1 | tee -a results/logs/grid_e7.log
+run_jpt grid --config configs/e7_context.yaml 2>&1 | tee -a results/logs/grid_e7.log
 
 # Stage 5: Workload Sensitivity - E8 Output Length Sweep
 log "=== Stage 5: Running E8 Output-Length Sweep ==="
-harness/target/release/jpt grid --config configs/e8_output.yaml 2>&1 | tee -a results/logs/grid_e8.log
+run_jpt grid --config configs/e8_output.yaml 2>&1 | tee -a results/logs/grid_e8.log
 
 # Stage 6: Update openloop arrival rates from measured E3 capacity on A100
 log "=== Stage 6: Computing Open-Loop Arrival Rates for A100 ==="
@@ -97,7 +107,7 @@ log "=== Stage 6: Computing Open-Loop Arrival Rates for A100 ==="
 
 # Stage 7: Workload Sensitivity - E9 Open-Loop Poisson Arrivals
 log "=== Stage 7: Running E9 Open-Loop Serving Workload ==="
-harness/target/release/jpt grid --config configs/e9_openloop.yaml 2>&1 | tee -a results/logs/grid_e9.log
+run_jpt grid --config configs/e9_openloop.yaml 2>&1 | tee -a results/logs/grid_e9.log
 
 # Stage 8: Accuracy Benchmarking (E4)
 log "=== Stage 8: Running E4 Accuracy Benchmarks (gsm8k, arc_challenge, hellaswag, mmlu) ==="
