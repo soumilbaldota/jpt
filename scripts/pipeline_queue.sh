@@ -43,10 +43,14 @@ sync_to_drive() {
   if [ -d "/content/drive/MyDrive" ]; then
     mkdir -p "$DRIVE_DEST/checkpoints" "$DRIVE_DEST/models"
     if [ -d "checkpoints/$1" ] && [ -f "checkpoints/$1/jpt_quantization.json" ]; then
-      log "Copying checkpoint $1 to Google Drive ($DRIVE_DEST/checkpoints/$1)..."
-      mkdir -p "$DRIVE_DEST/checkpoints/$1"
-      cp -r "checkpoints/$1"/* "$DRIVE_DEST/checkpoints/$1/"
-      log "Checkpoint $1 backed up to Google Drive."
+      if [ ! -f "$DRIVE_DEST/checkpoints/$1/jpt_quantization.json" ]; then
+        log "Copying checkpoint $1 to Google Drive ($DRIVE_DEST/checkpoints/$1)..."
+        mkdir -p "$DRIVE_DEST/checkpoints/$1"
+        cp -r "checkpoints/$1"/* "$DRIVE_DEST/checkpoints/$1/"
+        log "Checkpoint $1 backed up to Google Drive."
+      else
+        log "Checkpoint $1 already mirrored on Google Drive, skipping copy."
+      fi
     fi
   fi
 }
