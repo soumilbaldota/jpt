@@ -53,8 +53,16 @@ def main(argv=None):
     src = ROOT / mcfg["path"]  # local, SHA-256-verified copy (models/MANIFEST.json)
     scheme = cfg["precisions"][a.precision]["quant_scheme"]
     out = Path(a.out or checkpoint_path(cfg, a.model, a.precision))
+    drive_ckpt = Path("/content/drive/MyDrive/jpt-backup/checkpoints") / out.name
     if (out / "jpt_quantization.json").exists():
         print(f"have {out}")
+        return
+    if (drive_ckpt / "jpt_quantization.json").exists():
+        print(f"Restoring {out.name} from Google Drive: {drive_ckpt} -> {out}")
+        import shutil
+        shutil.rmtree(out, ignore_errors=True)
+        shutil.copytree(drive_ckpt, out)
+        print(f"have {out} (restored from Drive)")
         return
     tmp = out.with_name(out.name + ".tmp")  # renamed at the end: a partial checkpoint is never visible
 
@@ -110,6 +118,16 @@ def main(argv=None):
     shutil.rmtree(out, ignore_errors=True)
     tmp.rename(out)
     print(f"saved {out}")
+    try:
+        drive_backup_dir = Path("/content/drive/MyDrive/jpt-backup/checkpoints")
+        if drive_backup_dir.parent.exists():
+            drive_backup_dir.mkdir(parents=True, exist_ok=True)
+            drive_target = drive_backup_dir / out.name
+            shutil.rmtree(drive_target, ignore_errors=True)
+            shutil.copytree(out, drive_target)
+            print(f"backed up {out.name} to Google Drive: {drive_target}")
+    except Exception as exc:
+        print(f"Warning: could not backup checkpoint to Google Drive: {exc}")
 
 
 if __name__ == "__main__":

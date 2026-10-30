@@ -28,20 +28,51 @@ fi
 sleep 10
 nvidia-smi
 
+sync_to_drive() {
+  local DRIVE_DEST="/content/drive/MyDrive/jpt-backup"
+  if [ -d "/content/drive/MyDrive" ]; then
+    mkdir -p "$DRIVE_DEST/checkpoints" "$DRIVE_DEST/models"
+    if [ -d "checkpoints/$1" ] && [ -f "checkpoints/$1/jpt_quantization.json" ]; then
+      log "Copying checkpoint $1 to Google Drive ($DRIVE_DEST/checkpoints/$1)..."
+      mkdir -p "$DRIVE_DEST/checkpoints/$1"
+      cp -r "checkpoints/$1"/* "$DRIVE_DEST/checkpoints/$1/"
+      log "Checkpoint $1 backed up to Google Drive."
+    fi
+  fi
+}
+
+restore_from_drive() {
+  local DRIVE_DEST="/content/drive/MyDrive/jpt-backup"
+  if [ -d "$DRIVE_DEST/checkpoints/$1" ] && [ -f "$DRIVE_DEST/checkpoints/$1/jpt_quantization.json" ]; then
+    if [ ! -f "checkpoints/$1/jpt_quantization.json" ]; then
+      log "Restoring checkpoint $1 from Google Drive..."
+      mkdir -p "checkpoints/$1"
+      cp -r "$DRIVE_DEST/checkpoints/$1"/* "checkpoints/$1/"
+      log "Restored checkpoint $1 from Drive."
+    fi
+  fi
+}
+
 # Stage 1: Generate W4A16-GPTQ INT4 Checkpoints
 log "=== Stage 1: Generating W4A16-GPTQ INT4 Checkpoints ==="
+restore_from_drive "granite-3.3-8b-w4a16-gptq"
 if [ ! -f "checkpoints/granite-3.3-8b-w4a16-gptq/jpt_quantization.json" ]; then
   log "Quantizing granite-3.3-8b to INT4 (GPTQ)..."
   "$JPT_QPY" -m jpt.quantize --model granite-3.3-8b --precision int4 2>&1 | tee -a results/logs/quant_granite_int4.log
+  sync_to_drive "granite-3.3-8b-w4a16-gptq"
 else
   log "granite-3.3-8b INT4 checkpoint already exists, skipping."
+  sync_to_drive "granite-3.3-8b-w4a16-gptq"
 fi
 
+restore_from_drive "llama-3-8b-w4a16-gptq"
 if [ ! -f "checkpoints/llama-3-8b-w4a16-gptq/jpt_quantization.json" ]; then
   log "Quantizing llama-3-8b to INT4 (GPTQ)..."
   "$JPT_QPY" -m jpt.quantize --model llama-3-8b --precision int4 2>&1 | tee -a results/logs/quant_llama_int4.log
+  sync_to_drive "llama-3-8b-w4a16-gptq"
 else
   log "llama-3-8b INT4 checkpoint already exists, skipping."
+  sync_to_drive "llama-3-8b-w4a16-gptq"
 fi
 
 # Stage 2: Main Grid INT4 & E5 Ablation (int4-kv16)

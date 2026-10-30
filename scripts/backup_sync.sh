@@ -26,6 +26,38 @@ if [ -d "/content/drive/MyDrive" ]; then
   cp -f "$SNAPSHOT" "$DRIVE_DEST/a100_snapshot_latest.tar.gz"
   cp -f "$TEMP_SNAP" "$DRIVE_DEST/"
   echo "Successfully copied snapshot to Google Drive: $DRIVE_DEST"
+
+  # Sync completed checkpoints to Google Drive
+  if [ -d "checkpoints" ]; then
+    mkdir -p "$DRIVE_DEST/checkpoints"
+    for ckpt in checkpoints/*; do
+      if [ -d "$ckpt" ] && [ -f "$ckpt/jpt_quantization.json" ]; then
+        name=$(basename "$ckpt")
+        if [ ! -f "$DRIVE_DEST/checkpoints/$name/jpt_quantization.json" ]; then
+          echo "[$(date '+%Y-%m-%d %H:%M:%S')] Syncing completed checkpoint $name to Google Drive..."
+          mkdir -p "$DRIVE_DEST/checkpoints/$name"
+          cp -r "$ckpt"/* "$DRIVE_DEST/checkpoints/$name/"
+          echo "Checkpoint $name synced to Drive."
+        fi
+      fi
+    done
+  fi
+
+  # Sync base models to Google Drive
+  if [ -d "models" ]; then
+    mkdir -p "$DRIVE_DEST/models"
+    for m in models/*; do
+      if [ -d "$m" ] && [ -f "$m/config.json" ]; then
+        mname=$(basename "$m")
+        if [ ! -f "$DRIVE_DEST/models/$mname/config.json" ]; then
+          echo "[$(date '+%Y-%m-%d %H:%M:%S')] Syncing base model $mname to Google Drive..."
+          mkdir -p "$DRIVE_DEST/models/$mname"
+          cp -r "$m"/* "$DRIVE_DEST/models/$mname/"
+          echo "Base model $mname synced to Drive."
+        fi
+      fi
+    done
+  fi
 else
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] Google Drive not yet mounted at /content/drive/MyDrive."
 fi

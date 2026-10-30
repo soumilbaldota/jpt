@@ -132,6 +132,39 @@ else
   ok "Harness compiled successfully."
 fi
 
+# --- Step 6b: Restore Models & Checkpoints from Google Drive if available ---
+DRIVE_BACKUP="/content/drive/MyDrive/jpt-backup"
+if [ -d "$DRIVE_BACKUP" ]; then
+  info "Checking for cached models & checkpoints in Google Drive ($DRIVE_BACKUP)..."
+  if [ -d "$DRIVE_BACKUP/checkpoints" ]; then
+    mkdir -p "$JPT_ROOT/checkpoints"
+    for ckpt in "$DRIVE_BACKUP/checkpoints"/*; do
+      if [ -d "$ckpt" ]; then
+        cname=$(basename "$ckpt")
+        if [ ! -d "$JPT_ROOT/checkpoints/$cname" ]; then
+          info "Restoring checkpoint $cname from Google Drive..."
+          cp -r "$ckpt" "$JPT_ROOT/checkpoints/$cname"
+          ok "Restored checkpoint $cname."
+        fi
+      fi
+    done
+  fi
+
+  if [ -d "$DRIVE_BACKUP/models" ]; then
+    mkdir -p "$JPT_ROOT/models"
+    for m in "$DRIVE_BACKUP/models"/*; do
+      if [ -d "$m" ]; then
+        mname=$(basename "$m")
+        if [ ! -d "$JPT_ROOT/models/$mname" ]; then
+          info "Restoring model $mname from Google Drive..."
+          cp -r "$m" "$JPT_ROOT/models/$mname"
+          ok "Restored model $mname."
+        fi
+      fi
+    done
+  fi
+fi
+
 # --- Step 7: Base Models ---
 info "Checking base models..."
 MODELS_NEED_DOWNLOAD=false
