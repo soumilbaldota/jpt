@@ -108,6 +108,8 @@ scales and dynamic activations (router and output layer kept in 16 bits), and GP
 size 128, served with the same FP8 KV cache as our INT4 models. Our project file system was at its
 quota, so each job downloads these weights to node-local disk and checks them against pinned
 SHA-256 digests before serving.
+\emph{Model size sweep (E12):} Qwen2.5 models at 0.5B, 1.5B, and 3B parameters in BF16 and INT4 (W4A16 GPTQ) evaluated under identical closed-loop workloads alongside 8B models (Granite-3.3-8B and Llama-3-8B) and 30.5B MoE (Qwen3-30B-A3B) to measure parameter scaling exponents and quantization efficiency across model capacity.
+\emph{Cross-framework serving (E13):} a PyTorch-native serving engine using HuggingFace Transformers with dynamic KV caching and streaming endpoints evaluated on matched models and workloads against vLLM to test whether our energy and batching findings are framework-invariant.
 
 \subsection{Analysis}
 \emph{Q1.} For each model, the effect of a factor is the ratio of \Jt{} between its worst and

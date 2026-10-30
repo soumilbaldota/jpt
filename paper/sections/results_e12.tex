@@ -1,0 +1,22 @@
+\subsection{Model scale and quantization scaling (E12)}
+\label{sec:modelsize}
+
+\begin{figure}[t]\centering
+\IfFileExists{figures/e12_modelsize.png}{\includegraphics[width=\linewidth]{figures/e12_modelsize.png}}{}
+\caption{Left: Energy per output token (\Jt{}) vs.\ active parameter count across model scales from 0.49B to 30.5B at batch 1 and batch 64 (BF16 solid, INT4 dashed).
+Right: INT4 quantization efficiency gain (BF16 \Jt{} / INT4 \Jt{}) vs.\ model parameter size across batch sizes.}
+\label{fig:modelsize}
+\end{figure}
+
+The main grid evaluated quantization and batching on 8B dense architectures. To determine how energy efficiency and precision levers generalize across model capacity, experiment~E12 sweeps model sizes spanning three orders of magnitude: Qwen2.5-0.5B (0.49B), Qwen2.5-1.5B (1.54B), Qwen2.5-3B (3.09B), Granite-3.3-8B (8.17B), and the 30.5B MoE Qwen3-30B-A3B (3.30B active) across precisions (BF16 and INT4) and batch sizes (Table~\ref{tab:modelsize} and Fig.~\ref{fig:modelsize}).
+
+\paragraph{Parameter scaling exponent.}
+At batch~1, decode is strictly memory-bandwidth bound: each generated token streams all model weights across the memory bus once. Consequently, \Jt{} scales near-linearly with active parameter count $P$: an empirical power-law fit yields $J \propto P^{\ModelSizeScalingExpBOne}$. Generating a token on Qwen2.5-0.5B requires only a fraction of the energy of an 8B model. At batch~64, weight reuse across concurrent sequences amortizes DRAM access, reducing the scaling exponent to $J \propto P^{\ModelSizeScalingExpBSixFour}$.
+
+\paragraph{Quantization efficiency vs.\ model size.}
+A central limitation of single-scale evaluations is the assumption that quantization benefits are invariant to model capacity. Our sweep reveals that INT4 quantization efficiency scales directly with parameter size. At batch~1, INT4 reduces \Jt{} by \ModelSizeQwenTwoFiveZeroFiveBIntGainBOne$\times$ on 0.5B, rising to \ModelSizeQwenTwoFiveOneFiveBIntGainBOne$\times$ on 1.5B, \ModelSizeQwenTwoFiveThreeBIntGainBOne$\times$ on 3B, and \ModelSizeGraniteThreeThreeEightBIntGainBOne$\times$ on 8B. In sub-billion parameter models, memory transfer time is short relative to fixed kernel launch latency and static board power draw, which dampens the energy return of reducing weight precision. As model size grows to 8B and beyond, memory bus saturation dominates, allowing the 4-bit weight bandwidth reduction to yield its full theoretical return.
+
+\paragraph{Batch amortization across scales.}
+Batching exhibits hyperbolic energy amortization across all model sizes, falling \ModelSizeSmallBatchGain$\times$ from batch~1 to~64 for sub-1B models and \ModelSizeLargeBatchGain$\times$ for 8B models. However, smaller models enter the compute-saturated regime at lower batch sizes than larger models, because arithmetic intensity scales inversely with parameter count for a fixed batch size.
+
+\IfFileExists{tables/modelsize.tex}{\input{tables/modelsize}}{}

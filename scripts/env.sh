@@ -4,7 +4,7 @@ export JPT_ROOT
 export RUSTUP_HOME="$JPT_ROOT/.tools/rustup" CARGO_HOME="$JPT_ROOT/.tools/cargo"
 export UV_CACHE_DIR="$JPT_ROOT/.tools/uv-cache" UV_PYTHON_INSTALL_DIR="$JPT_ROOT/.tools/python"
 export PATH="$JPT_ROOT/.tools/cargo/bin:$JPT_ROOT/.tools/uv/bin:$PATH"
-export HF_HOME="$JPT_ROOT/cache/hf" HF_HUB_DISABLE_TELEMETRY=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1
+export HF_HOME="${HF_HOME:-/insomnia001/home/ssb2234/.cache/huggingface}" HF_HUB_DISABLE_TELEMETRY=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1
 # Python third-party tools only (vLLM, lm-eval, Zeus sidecar); llm-compressor has its own venv.
 export JPT_PY="$JPT_ROOT/.venv/bin/python" JPT_QPY="$JPT_ROOT/.venv-quant/bin/python"
 # Compile caches (torch.compile, Triton, FlashInfer JIT) on node-local disk per job, so

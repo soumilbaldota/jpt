@@ -1,0 +1,21 @@
+\subsection{Cross-framework serving engine invariance (E13)}
+\label{sec:framework}
+
+\begin{figure}[t]\centering
+\IfFileExists{figures/e13_framework.png}{\includegraphics[width=\linewidth]{figures/e13_framework.png}}{}
+\caption{Left: Energy per output token (\Jt{}) vs.\ batch size for HuggingFace Transformers PyTorch-native serving (dashed) and vLLM (solid) across models.
+Right: HuggingFace execution overhead ratio ($J_{\text{HF}} / J_{\text{vLLM}}$) vs.\ batch size.}
+\label{fig:framework}
+\end{figure}
+
+A key methodological question is whether our energy findings—the dominance of batching, memory-bound scaling at small batch, and power saturation profiles—are specific artifacts of vLLM's implementation (e.g., PagedAttention block allocation, CUDA graphs, C++ execution engine) or invariant physical properties of LLM inference. Experiment~E13 tests this by evaluating an alternative, PyTorch-native serving engine based on HuggingFace Transformers with standard KV caching against vLLM under identical workloads and prompt pools across batch sizes (Table~\ref{tab:framework} and Fig.~\ref{fig:framework}).
+
+\paragraph{Framework overhead.}
+Across matched configurations, the native HuggingFace engine consumes \FrameworkHfOverVllmMin--\FrameworkHfOverVllmMax$\times$ (median \FrameworkHfOverVllmMedian$\times$) more energy per token than vLLM. This difference is driven primarily by serving runtime efficiency: vLLM's fused PagedAttention kernels and custom CUDA execution eliminate host-side dispatch overhead, achieving higher token throughput. Because board power remains high during inference (near peak TDP in both engines), slower generation directly translates to higher integrated Joules per token.
+
+\paragraph{Physical scaling invariance.}
+Despite the absolute energy offset, the fundamental physical scaling curves are quantitatively invariant between the two frameworks. Batching amortization from batch~1 to~16 achieves a \FrameworkHfBatchGainMax$\times$ reduction in HuggingFace and \FrameworkVllmBatchGainMax$\times$ in vLLM, agreeing within \FrameworkBatchGainAgreementMin--\FrameworkBatchGainAgreementMax\%. Both frameworks exhibit the exact same hyperbolic decay with batch size as DRAM weight streaming is amortized across concurrent requests. 
+
+This invariance demonstrates that our core conclusions—the primacy of batching over hardware generation, the transition from weight-bandwidth bound to compute/KV-bound regimes, and the power profiles of serving—reflect the underlying computer architecture of GPU memory hierarchies rather than idiosyncrasies of vLLM.
+
+\IfFileExists{tables/framework.tex}{\input{tables/framework}}{}

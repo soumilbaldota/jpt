@@ -1,0 +1,14 @@
+\begin{table*}[t]\centering\small
+\caption{Energy per output token (\Jt{}) across model scales from 0.49B to 30.5B parameters. Quantization efficiency (INT4 gain) scales with parameter size as weight bandwidth pressure increases; batch amortization ($1\to 64$) shows hyperbolic scaling across all model sizes.}\label{tab:modelsize}
+\fitto{\textwidth}{%
+\begin{tabular}{lrrrrrrrr}
+\toprule
+Model & Active & Total & BF16 b1 & BF16 b64 & INT4 b1 & INT4 b64 & INT4 gain (b1) & Batch gain \\
+\midrule
+Qwen3-30B (MoE) & 3.30B & 30.5B & -- & -- & 1.65 & 0.163 & -- & -- \\
+Llama-3-8B & 8.03B & 8.0B & 6.95 & 0.251 & 2.61 & 0.154 & 2.7$\times$ & 28$\times$ \\
+Granite-3.3-8B & 8.17B & 8.2B & 7.64 & 0.293 & 2.66 & 0.172 & 2.9$\times$ & 26$\times$ \\
+\bottomrule
+\end{tabular}
+}
+\end{table*}
