@@ -14,7 +14,7 @@ SNAPSHOT="$BACKUP_DIR/a100_snapshot_latest.tar.gz"
 TEMP_SNAP="$BACKUP_DIR/a100_snapshot_${STAMP}.tar.gz"
 
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Creating local backup archive..."
-tar --exclude='*.tmp' -czf "$TEMP_SNAP" results/raw results/traces results/logs results/sensor/a100 2>/dev/null || true
+tar --exclude='*.tmp' -czf "$TEMP_SNAP" results/raw results/traces results/logs results/sensor/a100 cache/prompts 2>/dev/null || true
 cp -f "$TEMP_SNAP" "$SNAPSHOT"
 echo "Created $SNAPSHOT ($(du -sh "$SNAPSHOT" | cut -f1))"
 
