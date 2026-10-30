@@ -27,3 +27,4 @@ paper/*.blg
 paper/*.out
 paper/preview/
 paper/build_final.log
+results/backups/a100_snapshot_20*.tar.gz
