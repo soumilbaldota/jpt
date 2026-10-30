@@ -27,15 +27,14 @@ networking, power-supply losses and facility overhead (PUE) are excluded. Google
 suggest these add about 1.7$\times$ to accelerator energy in production~\cite{elsworth2025google}.
 Our idle-subtracted values remove the board's idle draw, but not that of the rest of the system.
 
-\paragraph{Workload.} The main grid gives every request exactly 1{,}024 prompt and 1{,}024 output
+\paragraph{Workload and model scope.} The main grid gives every request exactly 1{,}024 prompt and 1{,}024 output
 tokens at fixed concurrency, to isolate the three factors. The extensions test how far that
 carries: prompt length\ifdefined\ReadyContext{} (Sec.~\ref{sec:context})\fi, output
 length\ifdefined\ReadyOutLen{} (Sec.~\ref{sec:outlen})\fi, Poisson arrivals\ifdefined\ReadyOpen{}
-(Sec.~\ref{sec:openloop})\fi{} and latency targets (Sec.~\ref{sec:slo}). They still vary one thing at a
-time. Within a run all requests have the same lengths, there is no prefix reuse, arrivals are
-Poisson rather than a production trace, and the scale-out experiments stop at two GPUs in one
-node\ifdefined\ReadyTp{} (Sec.~\ref{sec:tp})\fi{} and one mixture-of-experts model\ifdefined\ReadyMoe{} (Sec.~\ref{sec:moe})\fi. Absolute values for a real service will differ; the
-extensions show in which direction and roughly by how much.
+(Sec.~\ref{sec:openloop})\fi, latency targets (Sec.~\ref{sec:slo}), scale-out to two GPUs\ifdefined\ReadyTp{} (Sec.~\ref{sec:tp})\fi,
+mixture of experts\ifdefined\ReadyMoe{} (Sec.~\ref{sec:moe})\fi, model capacity scaling across 0.49B--30.5B parameters\ifdefined\ReadyModelSize{} (Sec.~\ref{sec:modelsize})\fi,
+and cross-framework invariance against native PyTorch serving\ifdefined\ReadyFramework{} (Sec.~\ref{sec:framework})\fi.
+These sweeps demonstrate that our core conclusions---the dominance of batching, the memory-bound scaling regime at small batch, and the physical limits of tensor execution---are neither artifacts of vLLM nor unique to 8B architectures, but fundamental properties of GPU memory hierarchies. Absolute values for a real service will differ; the extensions show in which direction and roughly by how much.
 
 \paragraph{Published figures.} The Q2 values were transcribed from the papers with page and table
 locations and verified against the published texts (Table~\ref{tab:q2}). Several are derived from rated

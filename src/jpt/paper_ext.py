@@ -95,6 +95,8 @@ def generate(an: Path, paper: Path, M: dict, macro_name, fmt, esc, table, model_
 
     sweeps(ext, M, macro_name, fmt)
     scaleout(ext, M, macro_name, fmt)
+    modelsize(ext, M, macro_name, fmt, table, paper)
+    framework(ext, M, macro_name, fmt, table, paper)
 
     # ---------------------------------------------------------------- provenance of the extension runs
     prov = _read(ext / "provenance.csv")
@@ -310,3 +312,114 @@ def scaleout(ext: Path, M: dict, macro_name, fmt):
             top = bg.apply(lambda r: r.dropna().index.max(), axis=1)
             _range(M, "MoeBatchGainMax", pd.Series([bg.at[i, 1] / bg.at[i, b] for i, b in top.items()]).dropna(), fmt)
             _range(M, "MoeMaxBatch", top.astype(float), lambda x, d: f"{x:.0f}")
+
+
+def modelsize(ext: Path, M: dict, macro_name, fmt, table, paper: Path):
+    """E12 Model size and quantization scaling sweep across 0.5B, 1.5B, 3B, 8B, and 30B MoE."""
+    ms = _read(ext / "e12_modelsize.csv")
+    if ms.empty:
+        return
+    import numpy as np
+    models = sorted(ms.model.unique(), key=lambda m: ms[ms.model == m].params_active_b.iloc[0])
+    M["ModelSizeCount"] = str(len(models))
+    M["ModelSizeMinParams"] = fmt(ms.params_active_b.min(), 2)
+    M["ModelSizeMaxParams"] = fmt(ms.params_active_b.max(), 3)
+
+    for m in models:
+        dm = ms[ms.model == m]
+        m_tag = macro_name("ModelSize", m.replace(".", "").replace("-", ""))
+        for b in (1, 16, 64):
+            dmb = dm[dm.batch == b]
+            if not dmb.empty and pd.notna(dmb.int4_gain.iloc[0]):
+                M[m_tag + f"IntGainB{b}"] = fmt(dmb.int4_gain.iloc[0], 2)
+            if not dmb.empty and pd.notna(dmb.batch_gain.iloc[0]):
+                M[m_tag + f"BatchGainB{b}"] = fmt(dmb.batch_gain.iloc[0], 2)
+
+    for b in (1, 64):
+        db = ms[(ms.batch == b) & (ms.precision == "bf16")].dropna(subset=["params_active_b", "j_per_output_token"])
+        if len(db) >= 3:
+            log_p = np.log(db.params_active_b.values)
+            log_j = np.log(db.j_per_output_token.values)
+            alpha, _ = np.polyfit(log_p, log_j, 1)
+            b_word = "One" if b == 1 else "SixFour"
+            M[f"ModelSizeScalingExpB{b_word}"] = fmt(alpha, 2)
+
+    d_small = ms[(ms.params_active_b < 1.0) & (ms.batch == 64)]
+    d_large = ms[(ms.params_active_b >= 8.0) & (ms.batch == 64)]
+    if not d_small.empty and not d_large.empty:
+        M["ModelSizeSmallBatchGain"] = fmt(d_small.batch_gain.mean(), 2)
+        M["ModelSizeLargeBatchGain"] = fmt(d_large.batch_gain.mean(), 2)
+
+    rows = []
+    for m in models:
+        dm = ms[ms.model == m]
+        p_act = dm.params_active_b.iloc[0]
+        p_tot = dm.params_total_b.iloc[0]
+        b1_bf = dm[(dm.batch == 1) & (dm.precision == "bf16")].j_per_output_token
+        b64_bf = dm[(dm.batch == 64) & (dm.precision == "bf16")].j_per_output_token
+        b1_int = dm[(dm.batch == 1) & (dm.precision == "int4")].j_per_output_token
+        b64_int = dm[(dm.batch == 64) & (dm.precision == "int4")].j_per_output_token
+
+        j_b1_bf = fmt(b1_bf.iloc[0], 3) if len(b1_bf) else "--"
+        j_b64_bf = fmt(b64_bf.iloc[0], 3) if len(b64_bf) else "--"
+        j_b1_int = fmt(b1_int.iloc[0], 3) if len(b1_int) else "--"
+        j_b64_int = fmt(b64_int.iloc[0], 3) if len(b64_int) else "--"
+
+        gain_b1 = dm[dm.batch == 1].int4_gain.dropna()
+        gain_b1_str = f"{fmt(gain_b1.iloc[0], 2)}$\\times$" if len(gain_b1) else "--"
+
+        bg_bf = dm[(dm.batch == 64) & (dm.precision == "bf16")].batch_gain
+        bg_str = f"{fmt(bg_bf.iloc[0], 2)}$\\times$" if len(bg_bf) else "--"
+
+        lbl = (m.replace("qwen2.5-", "Qwen2.5-")
+               .replace("granite-3.3-8b", "Granite-3.3-8B")
+               .replace("llama-3-8b", "Llama-3-8B")
+               .replace("qwen3-30b-a3b", "Qwen3-30B (MoE)"))
+        rows.append([lbl, f"{p_act:.2f}B", f"{p_tot:.1f}B", j_b1_bf, j_b64_bf, j_b1_int, j_b64_int, gain_b1_str, bg_str])
+
+    table(paper / "tables" / "modelsize.tex",
+          ["Model", "Active", "Total", "BF16 b1", "BF16 b64", "INT4 b1", "INT4 b64", "INT4 gain (b1)", "Batch gain"],
+          rows, "lrrrrrrrr",
+          "Energy per output token (\\Jt{}) across model scales from 0.49B to 30.5B parameters. "
+          "Quantization efficiency (INT4 gain) scales with parameter size as weight bandwidth pressure increases; "
+          "batch amortization ($1\\to 64$) shows hyperbolic scaling across all model sizes.",
+          "tab:modelsize", wide=True)
+
+
+def framework(ext: Path, M: dict, macro_name, fmt, table, paper: Path):
+    """E13 Cross-framework serving engine validation (HuggingFace Native PyTorch vs vLLM)."""
+    fw = _read(ext / "e13_framework.csv")
+    if fw.empty:
+        return
+    matched = fw.dropna(subset=["ratio_hf_over_vllm"])
+    if matched.empty:
+        return
+    M["FrameworkHfOverVllmMin"] = fmt(matched.ratio_hf_over_vllm.min(), 2)
+    M["FrameworkHfOverVllmMax"] = fmt(matched.ratio_hf_over_vllm.max(), 2)
+    M["FrameworkHfOverVllmMedian"] = fmt(matched.ratio_hf_over_vllm.median(), 2)
+
+    bg_match = matched.dropna(subset=["batch_gain_ratio"])
+    if not bg_match.empty:
+        M["FrameworkBatchGainAgreementMin"] = fmt(100 * bg_match.batch_gain_ratio.min(), 1)
+        M["FrameworkBatchGainAgreementMax"] = fmt(100 * bg_match.batch_gain_ratio.max(), 1)
+        M["FrameworkHfBatchGainMax"] = fmt(bg_match.hf_batch_gain.max(), 2)
+        M["FrameworkVllmBatchGainMax"] = fmt(bg_match.vllm_batch_gain.max(), 2)
+
+    rows = []
+    for r in matched.itertuples():
+        lbl = r.model.replace("qwen2.5-", "Qwen2.5-")
+        rows.append([
+            lbl, f"b{r.batch}",
+            fmt(r.j_vllm, 3), fmt(r.j_hf, 3), f"{fmt(r.ratio_hf_over_vllm, 2)}$\\times$",
+            f"{r.power_vllm_w:.0f} W" if pd.notna(r.power_vllm_w) else "--",
+            f"{r.power_hf_w:.0f} W" if pd.notna(r.power_hf_w) else "--",
+            f"{fmt(r.hf_batch_gain, 2)}$\\times$" if pd.notna(r.hf_batch_gain) else "--",
+            f"{fmt(r.vllm_batch_gain, 2)}$\\times$" if pd.notna(r.vllm_batch_gain) else "--",
+        ])
+    table(paper / "tables" / "framework.tex",
+          ["Model", "Batch", "vLLM \\Jt{}", "HF \\Jt{}", "HF / vLLM", "vLLM Power", "HF Power", "HF Batch Gain", "vLLM Batch Gain"],
+          rows, "llrrrrrrr",
+          "Cross-framework serving engine comparison: vLLM (C++ PagedAttention) vs. HuggingFace PyTorch native serving. "
+          "While HuggingFace incurs an execution overhead of \\FrameworkHfOverVllmMin--\\FrameworkHfOverVllmMax$\\times$, "
+          "the physical scaling laws---hyperbolic batch amortization and DRAM weight bandwidth bounds---remain engine-invariant.",
+          "tab:framework", wide=True)

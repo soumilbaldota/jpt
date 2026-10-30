@@ -198,7 +198,13 @@ pub async fn run_group(cfg: &Config, engine: &Engine<'_>, meter: &mut Meter, gpu
             }
             let served = format!("{model}-{prec}");
             let job = slurm_job_id().unwrap_or_else(|| "local".into());
-            let exe = root().join(".venv/bin/vllm").display().to_string();
+            let exe = match &cfg.server.exe {
+                Some(e) => {
+                    let p = PathBuf::from(e);
+                    if p.is_absolute() { p.display().to_string() } else { root().join(p).display().to_string() }
+                }
+                None => root().join(".venv/bin/vllm").display().to_string(),
+            };
             let mut s = VllmServer::new(&exe, &path.display().to_string(), &served, cfg.server_args(model, prec, mem_gb),
                                         free_port()?, &out.join("logs").join(format!("vllm__{group}__{job}.log")),
                                         cfg.server.startup_timeout_s);

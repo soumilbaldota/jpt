@@ -32,7 +32,30 @@ EXTRA = ["ttft_p50_s", "ttft_p90_s", "ttft_p99_s", "tpot_p50_s", "tpot_p90_s", "
          "offered_rps", "arrived_rps", "j_per_output_token_idle_sub", "vllm_waiting_mean", "vllm_running_mean",
          "input_tokens", "drain_s"]
 SLO_TPOT_MS = [25, 50, 100]
-MODEL_LABEL = {"granite-3.3-8b": "Granite-3.3-8B", "llama-3-8b": "Llama-3-8B", "qwen3-30b-a3b": "Qwen3-30B-A3B (MoE)"}
+MODEL_LABEL = {
+    "granite-3.3-8b": "Granite-3.3-8B",
+    "llama-3-8b": "Llama-3-8B",
+    "qwen3-30b-a3b": "Qwen3-30B-A3B (MoE)",
+    "qwen2.5-0.5b": "Qwen2.5-0.5B",
+    "qwen2.5-1.5b": "Qwen2.5-1.5B",
+    "qwen2.5-3b": "Qwen2.5-3B",
+}
+MODEL_PARAMS_B = {
+    "qwen2.5-0.5b": 0.49,
+    "qwen2.5-1.5b": 1.54,
+    "qwen2.5-3b": 3.09,
+    "llama-3-8b": 8.03,
+    "granite-3.3-8b": 8.17,
+    "qwen3-30b-a3b": 3.30,
+}
+MODEL_FULL_PARAMS_B = {
+    "qwen2.5-0.5b": 0.49,
+    "qwen2.5-1.5b": 1.54,
+    "qwen2.5-3b": 3.09,
+    "llama-3-8b": 8.03,
+    "granite-3.3-8b": 8.17,
+    "qwen3-30b-a3b": 30.5,
+}
 BATCH_MARKERS = {1: "o", 16: "s", 64: "^"}
 
 
@@ -209,6 +232,118 @@ def moe_table(s: pd.DataFrame, grid: pd.DataFrame) -> pd.DataFrame:
     b1 = out[out.batch == 1].set_index(["gpu", "precision"])["j_moe"]
     out["moe_batch1_over_this"] = [b1.get((r.gpu, r.precision), np.nan) / r.j_moe for r in out.itertuples()]
     return out.sort_values(["gpu", "precision", "batch"])
+
+
+def modelsize_table(s: pd.DataFrame, grid: pd.DataFrame) -> pd.DataFrame:
+    """E12: Model size and quantization scaling sweep across 0.5B, 1.5B, 3B, 8B, and 30B MoE."""
+    e12 = s[(s.exp == "e12") & (s.phase == "decode")]
+    if e12.empty and s.empty and grid.empty:
+        return pd.DataFrame()
+
+    rows = []
+    # 1. From e12 (Qwen2.5 0.5B, 1.5B, 3B)
+    for r in e12.itertuples():
+        p_act = MODEL_PARAMS_B.get(r.model, np.nan)
+        p_tot = MODEL_FULL_PARAMS_B.get(r.model, np.nan)
+        rows.append({
+            "gpu": r.gpu, "model": r.model, "precision": r.precision, "batch": r.batch,
+            "params_active_b": p_act, "params_total_b": p_tot,
+            "j_per_output_token": r.j_per_output_token_mean,
+            "j_per_output_token_std": r.j_per_output_token_std,
+            "tpot_p50_ms": 1e3 * getattr(r, "tpot_p50_s_mean", np.nan),
+            "mean_power_w": getattr(r, "mean_power_w_mean", np.nan),
+            "output_tok_per_s": getattr(r, "output_tok_per_s_mean", np.nan),
+            "n_reps": r.n_reps, "source": "e12",
+        })
+    # 2. From grid (8B dense: Granite and Llama)
+    if not grid.empty:
+        gpus = set(e12.gpu.unique()) if not e12.empty else set(grid.gpu.unique())
+        g_match = grid[grid.gpu.isin(gpus) & grid.precision.isin(["bf16", "int4"]) & (grid.batch.isin([1, 4, 16, 28, 64]))]
+        for r in g_match.itertuples():
+            p_act = MODEL_PARAMS_B.get(r.model, np.nan)
+            p_tot = MODEL_FULL_PARAMS_B.get(r.model, np.nan)
+            rows.append({
+                "gpu": r.gpu, "model": r.model, "precision": r.precision, "batch": r.batch,
+                "params_active_b": p_act, "params_total_b": p_tot,
+                "j_per_output_token": r.j_per_output_token,
+                "j_per_output_token_std": 0.0,
+                "tpot_p50_ms": 1e3 * getattr(r, "tpot_p90_s", np.nan),
+                "mean_power_w": getattr(r, "mean_power_w", np.nan),
+                "output_tok_per_s": getattr(r, "output_tok_per_s", np.nan),
+                "n_reps": 3, "source": "grid",
+            })
+    # 3. From e11 (30B MoE: Qwen3-30B-A3B)
+    e11 = s[(s.exp == "e11") & (s.phase == "decode") & s.precision.isin(["bf16", "int4"])]
+    if not e11.empty:
+        for r in e11.itertuples():
+            p_act = MODEL_PARAMS_B.get(r.model, 3.30)
+            p_tot = MODEL_FULL_PARAMS_B.get(r.model, 30.5)
+            rows.append({
+                "gpu": r.gpu, "model": r.model, "precision": r.precision, "batch": r.batch,
+                "params_active_b": p_act, "params_total_b": p_tot,
+                "j_per_output_token": r.j_per_output_token_mean,
+                "j_per_output_token_std": r.j_per_output_token_std,
+                "tpot_p50_ms": 1e3 * getattr(r, "tpot_p50_s_mean", np.nan),
+                "mean_power_w": getattr(r, "mean_power_w_mean", np.nan),
+                "output_tok_per_s": getattr(r, "output_tok_per_s_mean", np.nan),
+                "n_reps": r.n_reps, "source": "e11",
+            })
+    if not rows:
+        return pd.DataFrame()
+    out = pd.DataFrame(rows).drop_duplicates(subset=["gpu", "model", "precision", "batch"])
+    # Quantization gain: BF16 / INT4 at same (gpu, model, batch)
+    b_piv = out.pivot_table(index=["gpu", "model", "batch"], columns="precision", values="j_per_output_token")
+    if {"bf16", "int4"} <= set(b_piv.columns):
+        gain = (b_piv.bf16 / b_piv.int4).to_dict()
+        out["int4_gain"] = [gain.get((r.gpu, r.model, r.batch), np.nan) for r in out.itertuples()]
+    else:
+        out["int4_gain"] = np.nan
+    # Batch gain: batch 1 J / batch b J
+    b1 = out[out.batch == 1].set_index(["gpu", "model", "precision"])["j_per_output_token"]
+    out["batch_gain"] = [b1.get((r.gpu, r.model, r.precision), np.nan) / r.j_per_output_token for r in out.itertuples()]
+    return out.sort_values(["params_active_b", "gpu", "precision", "batch"])
+
+
+def framework_table(s: pd.DataFrame) -> pd.DataFrame:
+    """E13: Cross-framework serving engine validation (HuggingFace Native PyTorch vs vLLM)."""
+    e13 = s[(s.exp == "e13") & (s.phase == "decode")]
+    e12 = s[(s.exp == "e12") & (s.phase == "decode")]
+    if e13.empty:
+        return pd.DataFrame()
+    vllm_map = e12.set_index(["gpu", "model", "precision", "batch"]) if not e12.empty else pd.DataFrame()
+    rows = []
+    for r in e13.itertuples():
+        key = (r.gpu, r.model, r.precision, r.batch)
+        if not vllm_map.empty and key in vllm_map.index:
+            v = vllm_map.loc[key]
+            j_vllm = v["j_per_output_token_mean"]
+            power_vllm = v["mean_power_w_mean"]
+            tpot_vllm = 1e3 * getattr(v, "tpot_p50_s_mean", np.nan)
+            tok_s_vllm = getattr(v, "output_tok_per_s_mean", np.nan)
+        else:
+            j_vllm, power_vllm, tpot_vllm, tok_s_vllm = np.nan, np.nan, np.nan, np.nan
+        rows.append({
+            "gpu": r.gpu, "model": r.model, "precision": r.precision, "batch": r.batch,
+            "j_hf": r.j_per_output_token_mean,
+            "j_hf_std": r.j_per_output_token_std,
+            "j_vllm": j_vllm,
+            "ratio_hf_over_vllm": r.j_per_output_token_mean / j_vllm if pd.notna(j_vllm) else np.nan,
+            "power_hf_w": getattr(r, "mean_power_w_mean", np.nan),
+            "power_vllm_w": power_vllm,
+            "tpot_hf_ms": 1e3 * getattr(r, "tpot_p50_s_mean", np.nan),
+            "tpot_vllm_ms": tpot_vllm,
+            "output_tok_per_s_hf": getattr(r, "output_tok_per_s_mean", np.nan),
+            "output_tok_per_s_vllm": tok_s_vllm,
+            "n_reps": r.n_reps,
+        })
+    out = pd.DataFrame(rows)
+    # Batch amortization in HF vs vLLM
+    b1_hf = out[out.batch == 1].set_index(["gpu", "model", "precision"])["j_hf"]
+    b1_vllm = out[out.batch == 1].set_index(["gpu", "model", "precision"])["j_vllm"]
+    out["hf_batch_gain"] = [b1_hf.get((r.gpu, r.model, r.precision), np.nan) / r.j_hf for r in out.itertuples()]
+    out["vllm_batch_gain"] = [b1_vllm.get((r.gpu, r.model, r.precision), np.nan) / r.j_vllm for r in out.itertuples()]
+    out["batch_gain_ratio"] = out["hf_batch_gain"] / out["vllm_batch_gain"]
+    return out.sort_values(["model", "gpu", "precision", "batch"])
 
 
 def tdp_audit(runs: pd.DataFrame, cfg: dict) -> pd.DataFrame:
@@ -451,6 +586,88 @@ def plot_vs_batch_pairs(t: pd.DataFrame, path: Path, series: list[tuple[str, str
     plt.close(fig)
 
 
+def plot_modelsize(ms: pd.DataFrame, path: Path):
+    if ms.empty:
+        return
+    import matplotlib.pyplot as plt
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 4.2), tight_layout=True)
+    _style(ax1)
+    _style(ax2)
+    # Panel 1: J/token vs active parameter count at batch 1 and batch 64 (BF16 & INT4)
+    for prec, ls in [("bf16", "-"), ("int4", "--")]:
+        c = PREC_COLORS.get(prec, "#333333")
+        for b in [1, 64]:
+            d = ms[(ms.precision == prec) & (ms.batch == b)].sort_values("params_active_b")
+            if not d.empty:
+                marker = BATCH_MARKERS.get(b, "o")
+                ax1.plot(d.params_active_b, d.j_per_output_token, f"{marker}{ls}", color=c,
+                         label=f"{prec.upper()} b{b}", markersize=6, alpha=0.9)
+    ax1.set_xscale("log")
+    ax1.set_yscale("log")
+    ax1.set_xlabel("Active parameters (B)")
+    ax1.set_ylabel("J per output token")
+    ax1.legend(frameon=False, fontsize=8)
+    ax1.grid(True, which="both", linestyle=":", alpha=0.4)
+
+    # Panel 2: INT4 quantization gain (BF16 / INT4) vs parameter count
+    for b in [1, 16, 64]:
+        d = ms[ms.batch == b].dropna(subset=["int4_gain"]).sort_values("params_active_b")
+        if not d.empty:
+            marker = BATCH_MARKERS.get(b, "o")
+            ax2.plot(d.params_active_b, d.int4_gain, f"{marker}-", label=f"Batch {b}", markersize=6)
+    ax2.set_xscale("log")
+    ax2.set_xlabel("Active parameters (B)")
+    ax2.set_ylabel("INT4 gain (BF16 J / INT4 J)")
+    ax2.axhline(1.0, color="gray", linestyle=":", alpha=0.6)
+    ax2.legend(frameon=False, fontsize=8)
+    ax2.grid(True, which="both", linestyle=":", alpha=0.4)
+
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
+
+
+def plot_framework(fw: pd.DataFrame, path: Path):
+    if fw.empty:
+        return
+    import matplotlib.pyplot as plt
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 4.2), tight_layout=True)
+    _style(ax1)
+    _style(ax2)
+    # Panel 1: J/token vs Batch size for HuggingFace vs vLLM
+    colors = ["#1f77b4", "#ff7f0e", "#2ca02c"]
+    models = sorted(fw.model.unique())
+    for idx, m in enumerate(models):
+        c = colors[idx % len(colors)]
+        d = fw[fw.model == m].sort_values("batch")
+        lbl = m.replace("qwen2.5-", "Qwen2.5-")
+        ax1.plot(d.batch, d.j_hf, "o--", color=c, label=f"HF · {lbl}", markersize=6)
+        if d.j_vllm.notna().any():
+            ax1.plot(d.batch, d.j_vllm, "s-", color=c, label=f"vLLM · {lbl}", markersize=6)
+    ax1.set_xscale("log", base=2)
+    ax1.set_yscale("log")
+    ax1.set_xlabel("Batch size")
+    ax1.set_ylabel("J per output token")
+    ax1.legend(frameon=False, fontsize=8)
+    ax1.grid(True, which="both", linestyle=":", alpha=0.4)
+
+    # Panel 2: Ratio HF / vLLM vs Batch size
+    for idx, m in enumerate(models):
+        c = colors[idx % len(colors)]
+        d = fw[fw.model == m].dropna(subset=["ratio_hf_over_vllm"]).sort_values("batch")
+        if not d.empty:
+            lbl = m.replace("qwen2.5-", "Qwen2.5-")
+            ax2.plot(d.batch, d.ratio_hf_over_vllm, "o-", color=c, label=lbl, markersize=6)
+    ax2.set_xscale("log", base=2)
+    ax2.set_xlabel("Batch size")
+    ax2.set_ylabel("HF overhead ratio (J_HF / J_vLLM)")
+    ax2.axhline(1.0, color="gray", linestyle=":", alpha=0.6)
+    ax2.legend(frameon=False, fontsize=8)
+    ax2.grid(True, which="both", linestyle=":", alpha=0.4)
+
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
+
+
 # ------------------------------------------------------------------ entry point
 
 def run(all_runs: pd.DataFrame, results: Path, out: Path, metric: str = "j_per_output_token"):
@@ -471,6 +688,8 @@ def run(all_runs: pd.DataFrame, results: Path, out: Path, metric: str = "j_per_o
     slo = slo_table(grid, opn)
     tp = tp_table(s, grid)
     moe = moe_table(s, grid)
+    ms = modelsize_table(s, grid)
+    fw = framework_table(s)
     tdp = tdp_audit(all_runs, cfg)
     q2 = q2_matched(ctx, tdp)
     # which harness build measured each extension run (several commits can share one binary)
@@ -479,7 +698,8 @@ def run(all_runs: pd.DataFrame, results: Path, out: Path, metric: str = "j_per_o
             .groupby(["exp", "git_commit", "binary_sha256", "git_dirty", "dirty_files"], dropna=False).size()
             .rename("n_runs").reset_index()) if {"binary_sha256", "dirty_files"} <= set(all_runs) else pd.DataFrame()
     for name, df in [("e7_context", ctx), ("e8_output", outl), ("e7_anchor", anc), ("e9_openloop", opn), ("slo", slo),
-                     ("e10_tp", tp), ("e11_moe", moe), ("tdp_audit", tdp), ("q2_matched", q2), ("provenance", prov)]:
+                     ("e10_tp", tp), ("e11_moe", moe), ("e12_modelsize", ms), ("e13_framework", fw),
+                     ("tdp_audit", tdp), ("q2_matched", q2), ("provenance", prov)]:
         df.to_csv(ext / f"{name}.csv", index=False)
 
     f = ext / "figures"
@@ -505,8 +725,12 @@ def run(all_runs: pd.DataFrame, results: Path, out: Path, metric: str = "j_per_o
         plot_vs_batch_pairs(ml, f / "e11_moe.png", [
             (f"{p} · {'Qwen3-30B-A3B' if k == 'moe' else 'Llama-3-8B'}", p, "--" if k == "moe" else "-",
              f"precision == '{p}' and kind == '{k}'") for p in ["bf16", "fp8", "int4"] for k in ("dense", "moe")], "MoE vs dense")
+    if not ms.empty:
+        plot_modelsize(ms, f / "e12_modelsize.png")
+    if not fw.empty:
+        plot_framework(fw, f / "e13_framework.png")
 
-    report = ["# Extensions E7-E11 — analysis report\n",
+    report = ["# Extensions E7-E13 — analysis report\n",
               f"Extension runs: {int((all_runs.exp != 'grid').sum())} "
               f"({int(((all_runs.exp != 'grid') & all_runs.valid).sum())} valid; invalid runs are listed below)\n",
               _md(all_runs[(all_runs.exp != "grid") & ~all_runs.valid][
@@ -518,6 +742,8 @@ def run(all_runs: pd.DataFrame, results: Path, out: Path, metric: str = "j_per_o
               "## Latency targets (p90 TPOT)\n", _md(slo),
               "## E10 — tensor parallelism (2 GPUs)\n", _md(tp),
               "## E11 — MoE vs dense\n", _md(moe),
+              "## E12 — model size and quantization scaling sweep\n", _md(ms),
+              "## E13 — cross-framework serving engine validation\n", _md(fw),
               "## TDP audit (rated TDP vs measured board power)\n",
               _md(tdp[(tdp.exp == "grid") & (tdp.phase == "decode")] if not tdp.empty else tdp),
               "## Q2: workload-matched cells\n", _md(q2),

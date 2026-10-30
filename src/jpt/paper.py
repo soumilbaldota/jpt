@@ -538,7 +538,9 @@ def main(argv=None):
     # defined only when all the section's macros exist (optional \ifdefined...\fi blocks excepted).
     for name, sec, prefixes in [("Context", "results_e7", ("Ctx",)), ("OutLen", "results_e8", ("OutLen",)),
                                 ("Open", "results_e9", ("Open",)), ("Tp", "results_e10", ("Tp",)),
-                                ("Moe", "results_e11", ("Moe", "DenseBatch"))]:
+                                ("Moe", "results_e11", ("Moe", "DenseBatch")),
+                                ("ModelSize", "results_e12", ("ModelSize",)),
+                                ("Framework", "results_e13", ("Framework",))]:
         p = PAPER / "sections" / f"{sec}.tex"
         if not p.exists():
             continue
