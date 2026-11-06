@@ -126,7 +126,9 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
 
 ## Resume protocol (do this at the start of every session)
 
-1. `source scripts/env.sh`; read the last checkpoint below; `git log --oneline | head`.
+1. `source scripts/env.sh`; read the last checkpoint below; `git log --oneline | head`;
+   `git fetch --all && git branch -r` (work also happens on other machines/branches, e.g.
+   `origin/a100-experiments` from a standalone A100 VM; see CP14).
 2. `squeue -u ssb2234 -n <jpt-*>`: what is running or queued. Tail `results/logs/slurm/*`.
 3. `harness/target/release/jpt status`: per (gpu, model, precision) runs done/expected, failed
    gates, claims (stale claims are re-claimable automatically).
@@ -396,3 +398,45 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
   - Compiled paper (`bash paper/build.sh`): 12 pages, 0 LaTeX warnings, 0 undefined references, 0 overfull boxes.
   - Rendered preview pages (`paper/preview/page01.png`..`page12.png`).
 * Next: commit changes; optional Drive backup update (`bash scripts/backup_drive.sh`).
+
+### 2026-11-06 — CP14: E12 incomplete (resubmitted); A100 branch results noted here
+* Commit 98c6f7d (2026-10-30, not yet pushed) added **E12 model size** (`configs/e12_modelsize.yaml`: Qwen2.5
+  0.5B/1.5B/3B x {bf16, int4} x 5 batches x 2 phases x 3 reps; 8B points come from the main grid) and **E13
+  serving engine** (`configs/e13_framework.yaml`, HF backend `scripts/hf_serve`). The 30 Oct jobs
+  (`scripts/worker_e12.sbatch`, `burst` QOS, 4 h) all ended on time limits:
+  - E12 L40S: bf16 0.5B/1.5B/3B and int4 0.5B complete; int4 1.5B 25/30 (+1 run failing the 5% gate), int4 3B 21/30.
+  - E12 A6000 (13728806, ins094) and RTX PRO 6000 (13728816, ins046): **0 runs**. Every vLLM start failed:
+    A6000 always `Model architectures ['Qwen2ForCausalLM'] failed to be inspected` (~25 min per attempt);
+    RTX PRO 6000 once the same, then `Engine core initialization failed`. The L40S also hit the engine-core error once
+    per group and passed on retry, so it is intermittent, not GPU-specific. Root cause unknown: the harness
+    overwrites the vLLM log on each retry (`server.rs` `File::create`), and the subprocess stderr is not in the tail.
+  - E13: l40/l40s 0.5B complete, 1.5B 2-3/30; rtxpro6000 0.5B 29/30 (the HF backend runs on that node).
+  - **Paper is ahead of the data**: `sections/results_e12.tex` + `tables/modelsize.tex` (98c6f7d) were written on the
+    partial L40S data. Recheck every E12 claim (esp. "INT4 gain grows with size", which leans on 3B INT4) after completion.
+  - All 166 E12 runs used harness binary 5423d04ea1d1 (commit 85dba01, dirty = the uncommitted E12 code); the binary
+    is unchanged now, so new E12 runs are like for like. Do not rebuild the harness until E12 is done.
+* **A100 (branch `origin/a100-experiments`, head cea577b; runs on a standalone VM; A100 work stopped for now, the
+  remaining sweeps run there later).** NVIDIA A100-SXM4-40GB, 400 W cap, driver 580.82.07 (CUDA 13.0), container
+  host (`/content/jpt`, Colab-style), harness binary ec67b65e3ce4 (built on the VM; all A100 runs). vLLM 0.30.0+cu129,
+  torch 2.13.0+cu129 as on Insomnia, but transformers 5.22.0/5.22.1 (Insomnia 5.19.0). Raw data is only in
+  `results/backups/a100_snapshot_latest.tar.gz` on that branch (snapshot 2026-10-30 20:59); **not unpacked into main's results/**.
+  - Done on the A100: E0 sensor (`results/sensor/a100/`, update period 100 ms, 10-90% rise 0.2 s; counter-polling test
+    not run); E3 180/180; E5 int4-kv16 60/60; E6 bf16-mem24 36/36 (max batch Granite 10, Llama 13); E8 12 runs
+    (Granite BF16, rep 0 only). 288 runs, 0 invalid, max |trace/counter| 2.61%. Granite BF16 batch 64 -> capacity point 61
+    (40 GB card). E7 failed at start (missing `cache/prompts/granite-3.3-8b_wikitext_2048x128_s0.u32` on the VM);
+    E9, E4 accuracy, E12, E13 not run.
+  - Results (mean over 3 reps, A100 / A6000): decode BF16 0.48-0.61x, FP8 0.51-0.69x, INT4 0.59-0.80x;
+    prefill 0.61-0.78x. A100 / L40S: decode BF16 0.55-0.65x, INT4 0.74-0.96x; prefill BF16 0.83-1.00x but
+    FP8/INT4 prefill 1.20-1.60x (A100 has no FP8 tensor cores; L40S does). Including the A100 would raise the GPU
+    factor well above the paper's 1.19x and change the Shapley split; the paper does not include it yet.
+  - Before the A100 enters the analysis: (a) its INT4 checkpoints were re-quantized on the VM (GPTQ calibration in
+    `results/logs/quant_*_int4.log` of the tarball), so compare SHA-256 with `models/MANIFEST_checkpoints.json` or state
+    it; (b) state the transformers version difference and the non-Insomnia host; (c) the tarball in git bypasses rule 7
+    (unpack to `results/` on the analysis machine, do not merge the tarball into main).
+* Submitted 2026-11-06 (`-p short --qos=h012 --time=12:00:00`, overriding the script's burst/4 h): E12 L40S workers
+  13822280-81; diagnostic `jpt-debug` jobs 13822278 (A6000), 13822279 (R6000) (one-off script copied to
+  `results/logs/slurm/debug_vllm.sbatch.txt`; inspects Qwen2ForCausalLM with the subprocess stderr, then one full
+  `vllm serve` start with its own log `results/logs/debug_vllm__qwen2.5-0.5b__<job>.log`). Not measurements.
+* Next: (1) read the debug output, fix the A6000 vLLM start, then submit A6000 E12 workers (6 groups, ~1.5 h each);
+  (2) when L40S + A6000 E12 are complete: `jpt.analyze`, `jpt.paper`, recheck `results_e12.tex`, build, render pages;
+  (3) E13 1.5B groups (not yet resubmitted); (4) A100: unpack + provenance checks above, later sweeps on the VM.
