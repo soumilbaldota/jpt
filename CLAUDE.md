@@ -440,3 +440,16 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
 * Next: (1) read the debug output, fix the A6000 vLLM start, then submit A6000 E12 workers (6 groups, ~1.5 h each);
   (2) when L40S + A6000 E12 are complete: `jpt.analyze`, `jpt.paper`, recheck `results_e12.tex`, build, render pages;
   (3) E13 1.5B groups (not yet resubmitted); (4) A100: unpack + provenance checks above, later sweeps on the VM.
+
+### 2026-11-06 18:00 — CP14b: vLLM start diagnosis; A6000 E12 workers submitted
+* Diagnostic 13822278 (A6000, ins086): Qwen2ForCausalLM inspection OK (vLLM import 235 s from GPFS), `vllm serve`
+  healthy after 251 s. So the 30 Oct A6000 failures were confined to ins094 that evening (all 6 attempts; cause not
+  recorded). The E12 A6000 workers exclude ins094 as a precaution (`--exclude=ins082,ins058,ins094`).
+* Diagnostic 13822279 (RTX PRO 6000, ins046): reproducible **segfault in `cuModuleLoad`** while the EngineCore loads
+  a Triton/Inductor-compiled kernel during torch.compile (log `results/logs/debug_vllm__qwen2.5-0.5b__13822279.log`).
+  Blackwell sm120 + Triton 3.7.1 + driver 575.57 (CUDA 12.9); not model-specific. vLLM has never run on this card
+  here (the main grid never got a node), so E12 on it would have no 8B counterpart: **E12 = L40S + A6000 only**.
+  A fix would mean e.g. `TRITON_PTXAS_PATH` to a CUDA 12.9 ptxas, or eager mode (different kernels, not like for like).
+* Submitted: E12 A6000 workers 13822538-41 (`-p short --qos=h012 --time=12:00:00 --constraint=A6000
+  --exclude=ins082,ins058,ins094 scripts/worker_e12.sbatch`); L40S 13822280-81 still pending.
+* Next: as in CP14 (when E12 is complete: analyze, paper, recheck results_e12.tex, build, render, commit).
