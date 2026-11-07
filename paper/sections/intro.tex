@@ -19,7 +19,7 @@ We measure GPU energy per output token for two 8B models (Granite-3.3-8B-Instruc
 Llama-3-8B) on vLLM~\cite{kwon2023vllm}. We change one lever at a time across a full grid of
 GPU type, precision (BF16, FP8, INT4 weights) and batch size (1--64), with the same
 1{,}024-token prompts and outputs everywhere. To establish generality beyond 8B models and vLLM,
-we extend measurements across model scales from 0.49B to 30.5B parameters (E12) and benchmark
+we extend measurements to dense model sizes from 0.5B to 8B parameters (E12) and benchmark
 an independent HuggingFace PyTorch-native serving engine under matched workloads (E13). We ask:
 \textbf{Q1:} roughly how much does \Jt{} change with GPU type, precision and batch size,
 each with the other two held fixed?
@@ -33,5 +33,5 @@ and a 100\,ms power trace); (ii)~a factor-by-factor decomposition of \Jt{} with 
 and an exact Shapley split; (iii)~a published-figure table that lists each figure's
 boundary and setup next to our closest run, without "correcting" the differences;
 (iv)~an empirical sweep showing how quantization efficiency and batch amortization scale
-across model capacity (0.49B to 30.5B MoE); and (v)~cross-framework benchmarks showing that our
+across dense model sizes (0.5B to 8B, plus a 30.5B MoE); and (v)~cross-framework benchmarks showing that our
 energy scaling laws are invariant physical properties rather than runtime artifacts.
