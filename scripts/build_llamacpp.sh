@@ -3,8 +3,8 @@
 # The official Linux CUDA builds are Ubuntu builds (glibc > 2.34; Insomnia runs RHEL 9, glibc 2.34). The
 # cuda/12.3 module points to a toolkit that is not installed on most nodes; the A6000 nodes have a system
 # CUDA 12.9 toolkit (/usr/local/cuda-12.9), so build there, for the A6000 (sm86) and L40S (sm89):
-#   srun -A edu -p short --qos=h012 -c 8 --mem=32G -t 02:00:00 --gres=gpu:1 --constraint=A6000 \
-#        --exclude=ins082,ins058 bash scripts/build_llamacpp.sh
+#   srun -A edu -p short --qos=h012 -c 8 --mem=32G -t 02:00:00 --constraint=A6000 \
+#        --exclude=ins082,ins058 bash scripts/build_llamacpp.sh   # CPUs only: needs the node's toolkit, not a GPU
 # At run time the CUDA 12.9 runtime and cuBLAS come from the serve venv's NVIDIA wheels (the libraries
 # torch cu129 uses; scripts/engine_serve sets LD_LIBRARY_PATH), so the L40S nodes (driver 550, no toolkit)
 # run it through CUDA minor-version compatibility, like vLLM. SASS for sm86/sm89 is built in (no PTX JIT).

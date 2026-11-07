@@ -55,11 +55,13 @@ case $ENGINE in
     # CUDA 12.9 runtime + cuBLAS from the serve venv's NVIDIA wheels (scripts/build_llamacpp.sh).
     NV="$ROOT/.venv/lib/python3.12/site-packages/nvidia"
     export LD_LIBRARY_PATH="$NV/cuda_runtime/lib:$NV/cublas/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-    # -np slots of LEN tokens each (-c is the total); all layers on the GPU; GPU memory is allocated as needed
-    # (no fraction setting), and the prefill token budget stays at llama.cpp's default batch sizes.
+    # -np slots of LEN tokens each (-c is the total; with an explicit -np the KV cache is per slot, not unified);
+    # all layers on the GPU; GPU memory is allocated as needed (no fraction setting); --fit off: never resize
+    # settings silently (fail instead); the prefill token budget stays at llama.cpp's default batch sizes.
     args=(-m "$GGUF" --host "$HOST" --port "$PORT" --alias "$NAME" -c "$((SEQS * LEN))" -np "$SEQS"
-          -ngl 999 --seed "$SEED" --metrics -t "$THREADS")
-    [ "$NOPREFIX" = 1 ] && args+=(${LLAMACPP_NO_PREFIX_ARGS:---cache-reuse 0})
+          -ngl 999 --fit off --seed "$SEED" --metrics -t "$THREADS")
+    # no prompt cache: neither per slot (--no-cache-prompt) nor in host RAM (--cache-ram 0)
+    [ "$NOPREFIX" = 1 ] && args+=(--no-cache-prompt --cache-ram 0)
     echo "# engine_serve: exec $BIN ${args[*]}"
     exec "$BIN" "${args[@]}" ;;
   *) echo "engine_serve: unknown --engine '$ENGINE' (sglang|llamacpp)" >&2; exit 2 ;;
