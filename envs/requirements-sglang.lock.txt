@@ -185,7 +185,7 @@ torch-c-dlpack-ext==0.1.5
 torch-memory-saver==0.0.10
 torchaudio==2.11.0+cu129
 torchcodec==0.17.0+cpu
-torchvision==0.29.2
+torchvision==0.28.0+cu129
 tqdm==4.70.1
 traitlets==5.16.1
 transformers==5.12.1

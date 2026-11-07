@@ -8,3 +8,6 @@ flashinfer-python==0.6.18.post1
 torch==2.13.0+cu129
 torchaudio==2.11.0+cu129
 cuda-python>=12.9.4,<13
+# torchvision: sglang leaves it unpinned and uv picked 0.29.2 (built for a newer torch; 'torchvision::nms does not
+# exist' at SGLang import). 0.28.0+cu129 is the build for torch 2.13 (same as the serve venv).
+torchvision==0.28.0+cu129
