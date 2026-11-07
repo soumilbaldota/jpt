@@ -301,8 +301,11 @@ def modelsize_table(s: pd.DataFrame, grid: pd.DataFrame) -> pd.DataFrame:
     return out.sort_values(["params_active_b", "gpu", "precision", "batch"])
 
 
-ENGINE_OF = {"bf16-sglang": "sglang", "bf16-llamacpp": "llamacpp"}   # E13 precision key -> engine
-ENGINE_LABEL = {"vllm": "vLLM", "sglang": "SGLang", "llamacpp": "llama.cpp"}
+# E13 precision key -> engine. "sglang-cg64" is the ablation (configs/e13_sglang_graphs.yaml): SGLang with
+# decode CUDA graphs captured up to batch 64 (its default on 48 GB cards stops at 32); decode batch 64 only.
+ENGINE_OF = {"bf16-sglang": "sglang", "bf16-llamacpp": "llamacpp", "bf16-sglang-cg64": "sglang-cg64"}
+ENGINE_LABEL = {"vllm": "vLLM", "sglang": "SGLang", "llamacpp": "llama.cpp",
+                "sglang-cg64": "SGLang, decode graphs to 64"}
 
 
 def engines_table(runs: pd.DataFrame) -> pd.DataFrame:
@@ -650,8 +653,8 @@ def plot_engines(en: pd.DataFrame, path: Path):
     from matplotlib.ticker import FixedLocator, FuncFormatter, NullFormatter
     gpus = [g for g in GPU_LABEL if g in set(d.gpu)]
     models = [m for m in MODEL_PARAMS_B if m in set(d.model)]
-    colors = {"vllm": "#2a6fdb", "sglang": "#e07b00", "llamacpp": "#1b9e77"}
-    marks = {"vllm": "o", "sglang": "s", "llamacpp": "^"}
+    colors = {"vllm": "#2a6fdb", "sglang": "#e07b00", "llamacpp": "#1b9e77", "sglang-cg64": "#e07b00"}
+    marks = {"vllm": "o", "sglang": "s", "llamacpp": "^", "sglang-cg64": "D"}
     fig, axes = plt.subplots(len(models), len(gpus), figsize=(3.6 * len(gpus) + 0.6, 2.7 * len(models)),
                              squeeze=False, sharex=True, constrained_layout=True)
     for i, m in enumerate(models):
@@ -660,7 +663,12 @@ def plot_engines(en: pd.DataFrame, path: Path):
             _style(ax)
             for e in ENGINE_LABEL:
                 c = d[(d.model == m) & (d.gpu == gk) & (d.engine == e)].sort_values("batch")
-                if not c.empty:
+                if c.empty:
+                    continue
+                if e == "sglang-cg64":   # ablation: one cell (batch 64), open marker, no line
+                    ax.plot(c.batch, c.j, marker=marks[e], color=colors[e], ls="none", ms=6, mfc="none", mew=1.4,
+                            label=ENGINE_LABEL[e])
+                else:
                     ax.plot(c.batch, c.j, marker=marks[e], color=colors[e], lw=1.6, ms=4.5, label=ENGINE_LABEL[e])
             ax.set_xscale("log")
             ax.set_yscale("log")
@@ -673,8 +681,12 @@ def plot_engines(en: pd.DataFrame, path: Path):
             if i == len(models) - 1:
                 ax.set_xlabel("concurrent requests (batch)")
             ax.grid(True, which="both", linestyle=":", alpha=0.4)
-    h, l = axes[0][0].get_legend_handles_labels()
-    fig.legend(h, l, loc="outside upper center", ncol=len(l), frameon=False, fontsize=9)
+    seen = {}   # legend from every panel (the ablation marker is not in all of them), in engine order
+    for ax in axes.flat:
+        for hh, ll in zip(*ax.get_legend_handles_labels()):
+            seen.setdefault(ll, hh)
+    l = [ENGINE_LABEL[e] for e in ENGINE_LABEL if ENGINE_LABEL[e] in seen]
+    fig.legend([seen[x] for x in l], l, loc="outside upper center", ncol=len(l), frameon=False, fontsize=9)
     fig.savefig(path, dpi=200)
     plt.close(fig)
 

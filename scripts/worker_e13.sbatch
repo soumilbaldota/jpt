@@ -2,6 +2,7 @@
 # E13 serving engines (configs/e13_engines.yaml): SGLang and llama.cpp groups on the A6000 and L40S
 # (vLLM cells come from E12 and the main grid). Extra args go to `jpt worker`, e.g. --precisions bf16-sglang.
 #   sbatch --constraint=l40s scripts/worker_e13.sbatch [--precisions bf16-sglang|bf16-llamacpp]
+# E13_CONFIG=configs/e13_sglang_graphs.yaml (sbatch --export=ALL,E13_CONFIG=...) runs the SGLang CUDA-graph ablation.
 # (The earlier HF-backend E13 used configs/e13_framework.yaml; its runs are kept but not analysed.)
 #SBATCH --job-name=jpt-e13
 #SBATCH --account=edu
@@ -21,4 +22,4 @@ cd "${SLURM_SUBMIT_DIR:?run with sbatch from the repo root}"
 source scripts/env.sh
 echo "== $(date) job $SLURM_JOB_ID on $(hostname) (restart ${SLURM_RESTART_COUNT:-0})"
 nvidia-smi --query-gpu=name,uuid,driver_version,power.limit --format=csv || true
-exec harness/target/release/jpt worker --config configs/e13_engines.yaml "$@"
+exec harness/target/release/jpt worker --config "${E13_CONFIG:-configs/e13_engines.yaml}" "$@"

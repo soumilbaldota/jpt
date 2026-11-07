@@ -3,8 +3,10 @@ tag=b12189
 commit=80d2c0c2c56e4a1bbf74be98f64b99927bf230bc
 cuda=12.9
 cuda_architectures=86;89
-build_host=ins084
+build_host=ins087
 gcc=11.5.0
 static=1
 cxx_flags=-DCPPHTTPLIB_KEEPALIVE_TIMEOUT_SECOND=3600 -DCPPHTTPLIB_KEEPALIVE_MAX_COUNT=0
-llama-server_sha256=f2dd37bbea8fc0a4b626fb088af899ede303aed3b5bbec5a6d3064ffc036a7e7
+openssl=off
+patch=llamacpp-stream-keepalive.patch sha256=fa1b07f39d91be5f5e3340fb2516d88a53c0a4bf504b38fe327f1ccf66ac2e89
+llama-server_sha256=b60bbb01c018745e682d064c0dbac2203cf5ed945d33194aed7c839e9a5309cd
