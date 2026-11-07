@@ -399,40 +399,67 @@ def modelsize(ext: Path, M: dict, macro_name, fmt, table, paper: Path):
           "tab:modelsize", wide=True)
 
 
+ENGINE_TEX = {"vllm": "vLLM", "sglang": "SGLang", "llamacpp": "llama.cpp"}
+ENGINE_MACRO = {"vllm": "Vllm", "sglang": "Sglang", "llamacpp": "Llamacpp"}
+
+
 def framework(ext: Path, M: dict, macro_name, fmt, table, paper: Path):
-    """E13 Cross-framework serving engine validation (HuggingFace Native PyTorch vs vLLM)."""
-    fw = _read(ext / "e13_framework.csv")
-    if fw.empty:
+    """E13 serving engines (vLLM, SGLang, llama.cpp; BF16, same weights). Macros only from complete cells:
+    an engine's (gpu, model) contributes when its decode batch-1 and batch-64 cells and the matching vLLM cells exist."""
+    from .extensions import MODEL_LABEL
+    en = _read(ext / "e13_engines.csv")
+    if en.empty:
         return
-    matched = fw.dropna(subset=["ratio_hf_over_vllm"])
-    if matched.empty:
+    dec = en[en.phase == "decode"]
+    pre = en[en.phase == "prefill"]
+    cell = lambda d, g, m, e, b: d[(d.gpu == g) & (d.model == m) & (d.engine == e) & (d.batch == b)]
+    keep = []   # (gpu, model, engine) with b1 and b64 for the engine and for vLLM
+    for (g, m, e), _ in dec.groupby(["gpu", "model", "engine"]):
+        if all(len(cell(dec, g, m, x, b)) for x in {e, "vllm"} for b in (1, 64)):
+            keep.append((g, m, e))
+    if not keep:
         return
-    M["FrameworkHfOverVllmMin"] = fmt(matched.ratio_hf_over_vllm.min(), 2)
-    M["FrameworkHfOverVllmMax"] = fmt(matched.ratio_hf_over_vllm.max(), 2)
-    M["FrameworkHfOverVllmMedian"] = fmt(matched.ratio_hf_over_vllm.median(), 2)
-
-    bg_match = matched.dropna(subset=["batch_gain_ratio"])
-    if not bg_match.empty:
-        M["FrameworkBatchGainAgreementMin"] = fmt(100 * bg_match.batch_gain_ratio.min(), 1)
-        M["FrameworkBatchGainAgreementMax"] = fmt(100 * bg_match.batch_gain_ratio.max(), 1)
-        M["FrameworkHfBatchGainMax"] = fmt(bg_match.hf_batch_gain.max(), 2)
-        M["FrameworkVllmBatchGainMax"] = fmt(bg_match.vllm_batch_gain.max(), 2)
-
     rows = []
-    for r in matched.itertuples():
-        lbl = r.model.replace("qwen2.5-", "Qwen2.5-")
-        rows.append([
-            lbl, f"b{r.batch}",
-            fmt(r.j_vllm, 3), fmt(r.j_hf, 3), f"{fmt(r.ratio_hf_over_vllm, 2)}$\\times$",
-            f"{r.power_vllm_w:.0f} W" if pd.notna(r.power_vllm_w) else "--",
-            f"{r.power_hf_w:.0f} W" if pd.notna(r.power_hf_w) else "--",
-            f"{fmt(r.hf_batch_gain, 2)}$\\times$" if pd.notna(r.hf_batch_gain) else "--",
-            f"{fmt(r.vllm_batch_gain, 2)}$\\times$" if pd.notna(r.vllm_batch_gain) else "--",
-        ])
-    table(paper / "tables" / "framework.tex",
-          ["Model", "Batch", "vLLM \\Jt{}", "HF \\Jt{}", "HF / vLLM", "vLLM Power", "HF Power", "HF Batch Gain", "vLLM Batch Gain"],
-          rows, "llrrrrrrr",
-          "Cross-framework serving engine comparison: vLLM (C++ PagedAttention) vs. HuggingFace PyTorch native serving. "
-          "While HuggingFace incurs an execution overhead of \\FrameworkHfOverVllmMin--\\FrameworkHfOverVllmMax$\\times$, "
-          "the physical scaling laws---hyperbolic batch amortization and DRAM weight bandwidth bounds---remain engine-invariant.",
-          "tab:framework", wide=True)
+    for g, m, e in sorted(keep, key=lambda t: (list(GPU_LABEL).index(t[0]) if t[0] in GPU_LABEL else 9, t[1],
+                                               list(ENGINE_TEX).index(t[2]))):
+        G, Mm, E = macro_name("Engine", g), macro_name("", m), ENGINE_MACRO[e]
+        b1, b64 = cell(dec, g, m, e, 1).iloc[0], cell(dec, g, m, e, 64).iloc[0]
+        M[f"{G}{Mm}{E}BatchGain"] = fmt(b64.batch_gain, 3)
+        if e != "vllm":
+            M[f"{G}{Mm}{E}OverVllmBOne"] = fmt(b1.over_vllm, 3)
+            M[f"{G}{Mm}{E}OverVllmBSixFour"] = fmt(b64.over_vllm, 3)
+        p64 = cell(pre, g, m, e, 64)
+        rows.append([GPU_LABEL.get(g, g), MODEL_LABEL.get(m, m), ENGINE_TEX[e], fmt(b1.j, 3), fmt(b64.j, 3),
+                     f"{fmt(b64.batch_gain, 3)}$\\times$",
+                     "--" if e == "vllm" else f"{fmt(b1.over_vllm, 3)}$\\times$",
+                     "--" if e == "vllm" else f"{fmt(b64.over_vllm, 3)}$\\times$",
+                     fmt(1e3 * p64.j.iloc[0], 3) if len(p64) else "--",
+                     "--" if e == "vllm" or not len(p64) else f"{fmt(p64.over_vllm.iloc[0], 3)}$\\times$"])
+    k = pd.DataFrame(keep, columns=["gpu", "model", "engine"])
+    sel = dec.merge(k, on=["gpu", "model", "engine"])
+    for e in ENGINE_TEX:
+        s_e = sel[sel.engine == e]
+        if s_e.empty:
+            continue
+        bg = s_e[s_e.batch == 64].batch_gain
+        M[f"Engine{ENGINE_MACRO[e]}BatchGainMin"], M[f"Engine{ENGINE_MACRO[e]}BatchGainMax"] = fmt(bg.min(), 3), fmt(bg.max(), 3)
+        if e != "vllm":
+            for b, B in [(1, "BOne"), (64, "BSixFour")]:
+                r = s_e[s_e.batch == b].over_vllm
+                M[f"Engine{ENGINE_MACRO[e]}OverVllm{B}Min"], M[f"Engine{ENGINE_MACRO[e]}OverVllm{B}Max"] = fmt(r.min(), 3), fmt(r.max(), 3)
+            r = s_e.over_vllm
+            M[f"Engine{ENGINE_MACRO[e]}OverVllmMin"], M[f"Engine{ENGINE_MACRO[e]}OverVllmMax"] = fmt(r.min(), 3), fmt(r.max(), 3)
+            pr = pre.merge(k, on=["gpu", "model", "engine"])
+            pr = pr[(pr.engine == e) & pr.over_vllm.notna()].over_vllm
+            if not pr.empty:
+                M[f"EnginePrefill{ENGINE_MACRO[e]}OverVllmMin"], M[f"EnginePrefill{ENGINE_MACRO[e]}OverVllmMax"] = \
+                    fmt(pr.min(), 3), fmt(pr.max(), 3)
+    M["EngineGpus"] = " and ".join(GPU_LABEL.get(g, g) for g in GPU_LABEL if g in set(k.gpu))
+    table(paper / "tables" / "engines.tex",
+          ["GPU", "Model", "Engine", "b1 \\Jt{}", "b64 \\Jt{}", "b1/b64", "/vLLM b1", "/vLLM b64",
+           "prefill b64 mJ/tok", "prefill /vLLM"],
+          rows, "lllrrrrrrr",
+          "Serving engines (E13), BF16, same weights and workload. Decode \\Jt{} at batch 1 and 64 (mean of the valid "
+          "repetitions), batch gain (b1/b64), and the ratio to vLLM in the same cell; last two columns: prefill-only "
+          "energy per prompt token at batch 64 and its ratio to vLLM. vLLM cells: E12 (Qwen2.5) and the main grid (Llama-3-8B).",
+          "tab:engines", wide=True)

@@ -1,0 +1,10 @@
+# uv --override for .venv-sglang (scripts/setup_python.sh sglang).
+# SGLang 0.5.19 is the last release whose kernels have a CUDA 12.9 build (sglang-kernel 0.4.6.post1+cu129,
+# GitHub release wheel; the PyPI kernels from 0.4.7 on link libcudart.so.13, which needs driver >= 580;
+# Insomnia runs 550 and 575). It asks for flashinfer_python[cu13] and cuda-python>=13: replaced by the plain
+# FlashInfer package (+ the cu129 AOT cache) and cuda-python 12.9, which torch cu129 requires (cuda-bindings<13).
+sglang-kernel @ https://github.com/sgl-project/whl/releases/download/v0.4.6.post1/sglang_kernel-0.4.6.post1+cu129-cp310-abi3-manylinux2014_x86_64.whl
+flashinfer-python==0.6.18.post1
+torch==2.13.0+cu129
+torchaudio==2.11.0+cu129
+cuda-python>=12.9.4,<13

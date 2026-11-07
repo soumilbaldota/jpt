@@ -301,46 +301,38 @@ def modelsize_table(s: pd.DataFrame, grid: pd.DataFrame) -> pd.DataFrame:
     return out.sort_values(["params_active_b", "gpu", "precision", "batch"])
 
 
-def framework_table(s: pd.DataFrame) -> pd.DataFrame:
-    """E13: Cross-framework serving engine validation (HuggingFace Native PyTorch vs vLLM)."""
-    e13 = s[(s.exp == "e13") & (s.phase == "decode")]
-    e12 = s[(s.exp == "e12") & (s.phase == "decode")]
+ENGINE_OF = {"bf16-sglang": "sglang", "bf16-llamacpp": "llamacpp"}   # E13 precision key -> engine
+ENGINE_LABEL = {"vllm": "vLLM", "sglang": "SGLang", "llamacpp": "llama.cpp"}
+
+
+def engines_table(runs: pd.DataFrame) -> pd.DataFrame:
+    """E13: the main-grid workload served by vLLM, SGLang and llama.cpp (BF16, same weights, same GPU type).
+
+    SGLang and llama.cpp are E13 runs (engine in the precision key). The vLLM cells are the E12 runs (Qwen2.5)
+    and the main grid (Llama-3-8B) on the E13 GPUs. The HF-backend E13 runs (precision "bf16") are not used.
+    `j` is J per output token (decode) or J per prompt token (prefill); `over_vllm` is j / vLLM's j in the same
+    (gpu, model, phase, batch) cell; `batch_gain` is the engine's batch-1 j / j.
+    """
+    d = runs[runs.valid] if "valid" in runs else runs
+    e13 = d[(d.exp == "e13") & d.precision.isin(list(ENGINE_OF))]
     if e13.empty:
         return pd.DataFrame()
-    vllm_map = e12.set_index(["gpu", "model", "precision", "batch"]) if not e12.empty else pd.DataFrame()
-    rows = []
-    for r in e13.itertuples():
-        key = (r.gpu, r.model, r.precision, r.batch)
-        if not vllm_map.empty and key in vllm_map.index:
-            v = vllm_map.loc[key]
-            j_vllm = v["j_per_output_token_mean"]
-            power_vllm = v["mean_power_w_mean"]
-            tpot_vllm = 1e3 * getattr(v, "tpot_p50_s_mean", np.nan)
-            tok_s_vllm = getattr(v, "output_tok_per_s_mean", np.nan)
-        else:
-            j_vllm, power_vllm, tpot_vllm, tok_s_vllm = np.nan, np.nan, np.nan, np.nan
-        rows.append({
-            "gpu": r.gpu, "model": r.model, "precision": r.precision, "batch": r.batch,
-            "j_hf": r.j_per_output_token_mean,
-            "j_hf_std": r.j_per_output_token_std,
-            "j_vllm": j_vllm,
-            "ratio_hf_over_vllm": r.j_per_output_token_mean / j_vllm if pd.notna(j_vllm) else np.nan,
-            "power_hf_w": getattr(r, "mean_power_w_mean", np.nan),
-            "power_vllm_w": power_vllm,
-            "tpot_hf_ms": 1e3 * getattr(r, "tpot_p50_s_mean", np.nan),
-            "tpot_vllm_ms": tpot_vllm,
-            "output_tok_per_s_hf": getattr(r, "output_tok_per_s_mean", np.nan),
-            "output_tok_per_s_vllm": tok_s_vllm,
-            "n_reps": r.n_reps,
-        })
-    out = pd.DataFrame(rows)
-    # Batch amortization in HF vs vLLM
-    b1_hf = out[out.batch == 1].set_index(["gpu", "model", "precision"])["j_hf"]
-    b1_vllm = out[out.batch == 1].set_index(["gpu", "model", "precision"])["j_vllm"]
-    out["hf_batch_gain"] = [b1_hf.get((r.gpu, r.model, r.precision), np.nan) / r.j_hf for r in out.itertuples()]
-    out["vllm_batch_gain"] = [b1_vllm.get((r.gpu, r.model, r.precision), np.nan) / r.j_vllm for r in out.itertuples()]
-    out["batch_gain_ratio"] = out["hf_batch_gain"] / out["vllm_batch_gain"]
-    return out.sort_values(["model", "gpu", "precision", "batch"])
+    v = d[d.exp.isin(["e12", "grid"]) & (d.precision == "bf16") & d.gpu.isin(set(e13.gpu)) & d.model.isin(set(e13.model))]
+    both = pd.concat([e13.assign(engine=e13.precision.map(ENGINE_OF)), v.assign(engine="vllm")])
+    cols = [c for c in ["j_per_output_token", "j_per_input_token", "output_tok_per_s", "mean_power_w",
+                        "tpot_p50_s", "ttft_p50_s"] if c in both]
+    k = ["gpu", "model", "engine", "phase", "batch"]
+    g = both.groupby(k)
+    out = (g[cols].mean().join(g["j_per_output_token"].std().rename("j_per_output_token_std"))
+           .join(g.size().rename("n_reps")).join(g["exp"].first().rename("source")).reset_index())
+    out["j"] = np.where(out.phase == "decode", out.j_per_output_token, out.j_per_input_token)
+    ref = out[out.engine == "vllm"].set_index(["gpu", "model", "phase", "batch"])["j"]
+    out["over_vllm"] = [r.j / ref.get((r.gpu, r.model, r.phase, r.batch), np.nan) for r in out.itertuples()]
+    b1 = out[out.batch == 1].set_index(["gpu", "model", "engine", "phase"])["j"]
+    out["batch_gain"] = [b1.get((r.gpu, r.model, r.engine, r.phase), np.nan) / r.j for r in out.itertuples()]
+    order = {e: i for i, e in enumerate(ENGINE_LABEL)}
+    out["_o"] = out.engine.map(order)
+    return out.sort_values(["gpu", "model", "phase", "_o", "batch"]).drop(columns="_o")
 
 
 def tdp_audit(runs: pd.DataFrame, cfg: dict) -> pd.DataFrame:
@@ -649,44 +641,40 @@ def plot_modelsize(ms: pd.DataFrame, path: Path):
     plt.close(fig)
 
 
-def plot_framework(fw: pd.DataFrame, path: Path):
-    if fw.empty:
+def plot_engines(en: pd.DataFrame, path: Path):
+    """E13: decode J/token vs batch, one panel per (model, GPU), one line per serving engine."""
+    d = en[en.phase == "decode"] if not en.empty else en
+    if d.empty:
         return
     import matplotlib.pyplot as plt
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 4.2), tight_layout=True)
-    _style(ax1)
-    _style(ax2)
-    # Panel 1: J/token vs Batch size for HuggingFace vs vLLM
-    colors = ["#1f77b4", "#ff7f0e", "#2ca02c"]
-    models = sorted(fw.model.unique())
-    for idx, m in enumerate(models):
-        c = colors[idx % len(colors)]
-        d = fw[fw.model == m].sort_values("batch")
-        lbl = m.replace("qwen2.5-", "Qwen2.5-")
-        ax1.plot(d.batch, d.j_hf, "o--", color=c, label=f"HF · {lbl}", markersize=6)
-        if d.j_vllm.notna().any():
-            ax1.plot(d.batch, d.j_vllm, "s-", color=c, label=f"vLLM · {lbl}", markersize=6)
-    ax1.set_xscale("log", base=2)
-    ax1.set_yscale("log")
-    ax1.set_xlabel("Batch size")
-    ax1.set_ylabel("J per output token")
-    ax1.legend(frameon=False, fontsize=8)
-    ax1.grid(True, which="both", linestyle=":", alpha=0.4)
-
-    # Panel 2: Ratio HF / vLLM vs Batch size
-    for idx, m in enumerate(models):
-        c = colors[idx % len(colors)]
-        d = fw[fw.model == m].dropna(subset=["ratio_hf_over_vllm"]).sort_values("batch")
-        if not d.empty:
-            lbl = m.replace("qwen2.5-", "Qwen2.5-")
-            ax2.plot(d.batch, d.ratio_hf_over_vllm, "o-", color=c, label=lbl, markersize=6)
-    ax2.set_xscale("log", base=2)
-    ax2.set_xlabel("Batch size")
-    ax2.set_ylabel("HF overhead ratio (J_HF / J_vLLM)")
-    ax2.axhline(1.0, color="gray", linestyle=":", alpha=0.6)
-    ax2.legend(frameon=False, fontsize=8)
-    ax2.grid(True, which="both", linestyle=":", alpha=0.4)
-
+    from matplotlib.ticker import FixedLocator, FuncFormatter, NullFormatter
+    gpus = [g for g in GPU_LABEL if g in set(d.gpu)]
+    models = [m for m in MODEL_PARAMS_B if m in set(d.model)]
+    colors = {"vllm": "#2a6fdb", "sglang": "#e07b00", "llamacpp": "#1b9e77"}
+    marks = {"vllm": "o", "sglang": "s", "llamacpp": "^"}
+    fig, axes = plt.subplots(len(models), len(gpus), figsize=(3.6 * len(gpus) + 0.6, 2.7 * len(models)),
+                             squeeze=False, sharex=True, constrained_layout=True)
+    for i, m in enumerate(models):
+        for j, gk in enumerate(gpus):
+            ax = axes[i][j]
+            _style(ax)
+            for e in ENGINE_LABEL:
+                c = d[(d.model == m) & (d.gpu == gk) & (d.engine == e)].sort_values("batch")
+                if not c.empty:
+                    ax.plot(c.batch, c.j, marker=marks[e], color=colors[e], lw=1.6, ms=4.5, label=ENGINE_LABEL[e])
+            ax.set_xscale("log")
+            ax.set_yscale("log")
+            ax.xaxis.set_major_locator(FixedLocator([1, 4, 16, 28, 64]))
+            ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+            ax.xaxis.set_minor_formatter(NullFormatter())
+            ax.set_title(f"{MODEL_LABEL.get(m, m)} · {GPU_LABEL.get(gk, gk)}", fontsize=9)
+            if j == 0:
+                ax.set_ylabel("J per output token")
+            if i == len(models) - 1:
+                ax.set_xlabel("concurrent requests (batch)")
+            ax.grid(True, which="both", linestyle=":", alpha=0.4)
+    h, l = axes[0][0].get_legend_handles_labels()
+    fig.legend(h, l, loc="outside upper center", ncol=len(l), frameon=False, fontsize=9)
     fig.savefig(path, dpi=200)
     plt.close(fig)
 
@@ -712,7 +700,7 @@ def run(all_runs: pd.DataFrame, results: Path, out: Path, metric: str = "j_per_o
     tp = tp_table(s, grid)
     moe = moe_table(s, grid)
     ms = modelsize_table(s, grid)
-    fw = framework_table(s)
+    en = engines_table(all_runs)
     tdp = tdp_audit(all_runs, cfg)
     q2 = q2_matched(ctx, tdp)
     # which harness build measured each extension run (several commits can share one binary)
@@ -725,7 +713,7 @@ def run(all_runs: pd.DataFrame, results: Path, out: Path, metric: str = "j_per_o
     excl = bad[[c for c in ["run_id", "exp", "gpu", "model", "precision", "phase", "batch", "input_len", "output_len",
                             "rep", "trace_vs_counter", "agreement_ok", "all_requests_ok", "short_run"] if c in bad]]
     for name, df in [("e7_context", ctx), ("e8_output", outl), ("e7_anchor", anc), ("e9_openloop", opn), ("slo", slo),
-                     ("e10_tp", tp), ("e11_moe", moe), ("e12_modelsize", ms), ("e13_framework", fw),
+                     ("e10_tp", tp), ("e11_moe", moe), ("e12_modelsize", ms), ("e13_engines", en),
                      ("tdp_audit", tdp), ("q2_matched", q2), ("provenance", prov), ("exclusions", excl)]:
         df.to_csv(ext / f"{name}.csv", index=False)
 
@@ -754,8 +742,8 @@ def run(all_runs: pd.DataFrame, results: Path, out: Path, metric: str = "j_per_o
              f"precision == '{p}' and kind == '{k}'") for p in ["bf16", "fp8", "int4"] for k in ("dense", "moe")], "MoE vs dense")
     if not ms.empty:
         plot_modelsize(ms, f / "e12_modelsize.png")
-    if not fw.empty:
-        plot_framework(fw, f / "e13_framework.png")
+    if not en.empty:
+        plot_engines(en, f / "e13_engines.png")
 
     report = ["# Extensions E7-E13 — analysis report\n",
               f"Extension runs: {int((all_runs.exp != 'grid').sum())} "
@@ -770,7 +758,7 @@ def run(all_runs: pd.DataFrame, results: Path, out: Path, metric: str = "j_per_o
               "## E10 — tensor parallelism (2 GPUs)\n", _md(tp),
               "## E11 — MoE vs dense\n", _md(moe),
               "## E12 — model size and quantization scaling sweep\n", _md(ms),
-              "## E13 — cross-framework serving engine validation\n", _md(fw),
+              "## E13 — serving engines (vLLM, SGLang, llama.cpp)\n", _md(en),
               "## TDP audit (rated TDP vs measured board power)\n",
               _md(tdp[(tdp.exp == "grid") & (tdp.phase == "decode")] if not tdp.empty else tdp),
               "## Q2: workload-matched cells\n", _md(q2),
