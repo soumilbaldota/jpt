@@ -9,7 +9,7 @@
 #SBATCH --qos=h012
 #SBATCH --gres=gpu:1
 #SBATCH --constraint=A6000|l40s
-#SBATCH --exclude=ins082,ins058,ins094
+#SBATCH --exclude=ins082,ins058,ins091,ins094
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=40G
 #SBATCH --time=12:00:00
