@@ -1,0 +1,8 @@
+# llama.cpp for E13 (scripts/build_llamacpp.sh): tag, commit, CUDA toolkit, archs, build host
+tag=b12189
+commit=80d2c0c2c56e4a1bbf74be98f64b99927bf230bc
+cuda=12.9
+cuda_architectures=86;89
+build_host=ins094
+gcc=11.5.0
+llama-server_sha256=455e74f6b91974c0f77b2f0d868e258ad654b6d909b30fb3cb95fa8759bcc796

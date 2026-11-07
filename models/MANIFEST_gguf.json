@@ -5,11 +5,11 @@
   "converter_env": "envs/requirements-gguf.lock.txt",
   "file": "cache/gguf/meta-llama-3-8b-bf16.gguf",
   "llama_cpp_commit": "80d2c0c2c56e4a1bbf74be98f64b99927bf230bc",
-  "llama_cpp_tag": "",
+  "llama_cpp_tag": "b12189",
   "outtype": "bf16",
   "sha256": "56e2611d089cb53092486a928f5167f65f0ed90206b5b7c6304b991be8d82109",
   "source": "/insomnia001/depts/edu/users/ssb2234/jpt/models/meta-llama-3-8b",
-  "time": "2026-11-07T12:18:46-0500"
+  "time": "2026-11-07T13:17:56-0500"
  },
  "qwen2.5-0.5b": {
   "bytes": 994157088,
@@ -17,11 +17,11 @@
   "converter_env": "envs/requirements-gguf.lock.txt",
   "file": "cache/gguf/qwen2.5-0.5b-bf16.gguf",
   "llama_cpp_commit": "80d2c0c2c56e4a1bbf74be98f64b99927bf230bc",
-  "llama_cpp_tag": "",
+  "llama_cpp_tag": "b12189",
   "outtype": "bf16",
   "sha256": "59fb3a65f4c8f46879062e5505cd7af040f2a2ec6e33ac2eb80de5462bac3de6",
   "source": "/insomnia001/home/ssb2234/jpt_stage/qwen2.5-0.5b",
-  "time": "2026-11-07T12:16:28-0500"
+  "time": "2026-11-07T13:17:36-0500"
  },
  "qwen2.5-1.5b": {
   "bytes": 3093669600,
@@ -29,10 +29,10 @@
   "converter_env": "envs/requirements-gguf.lock.txt",
   "file": "cache/gguf/qwen2.5-1.5b-bf16.gguf",
   "llama_cpp_commit": "80d2c0c2c56e4a1bbf74be98f64b99927bf230bc",
-  "llama_cpp_tag": "",
+  "llama_cpp_tag": "b12189",
   "outtype": "bf16",
   "sha256": "5d62e8d92699190522de0d265a4d9a88cb7d14d6b4baa046affafe4505e70b9f",
   "source": "/insomnia001/home/ssb2234/jpt_stage/qwen2.5-1.5b-instruct",
-  "time": "2026-11-07T12:17:04-0500"
+  "time": "2026-11-07T13:17:38-0500"
  }
 }
