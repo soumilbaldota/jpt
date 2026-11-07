@@ -47,7 +47,7 @@ case $ENGINE in
     echo "# engine_serve: exec $PY -m sglang.launch_server ${args[*]}"
     exec "$PY" -m sglang.launch_server "${args[@]}" ;;
   llamacpp)
-    BIN="$ROOT/.tools/llama.cpp/build/bin/llama-server"
+    BIN="$ROOT/.tools/llama.cpp/bin/llama-server"   # static build (scripts/build_llamacpp.sh)
     # GGUF converted from the same safetensors (scripts/convert_gguf.sh; SHA-256 in models/MANIFEST_gguf.json).
     GGUF="$ROOT/cache/gguf/$(basename "$MODEL")-bf16.gguf"
     [ -f "$GGUF" ] || { echo "engine_serve: missing $GGUF (run scripts/convert_gguf.sh)" >&2; exit 2; }
