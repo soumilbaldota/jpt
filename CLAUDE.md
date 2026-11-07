@@ -453,3 +453,19 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
 * Submitted: E12 A6000 workers 13822538-41 (`-p short --qos=h012 --time=12:00:00 --constraint=A6000
   --exclude=ins082,ins058,ins094 scripts/worker_e12.sbatch`); L40S 13822280-81 still pending.
 * Next: as in CP14 (when E12 is complete: analyze, paper, recheck results_e12.tex, build, render, commit).
+
+### 2026-11-06 21:50 — CP14c: the "start failures" are startup timeouts; E12 timeout raised to 3600 s
+* L40S workers 13822280 (ins057; finished 1.5B INT4, exited) and 13822281 (ins061; 3B INT4 at r2, 24/30) needed 4-5
+  attempts per vLLM start; the successful starts took 1489 s and 1369 s (limit 1500 s). Timeline of a good start:
+  CLI import 8.5 min before the banner, 9.5 min to EngineCore (inspection subprocess + EngineCore re-import vLLM),
+  then load+compile+graphs 4.5 min. So the "Qwen2ForCausalLM failed to be inspected" / "Engine core initialization
+  failed" / cv2 / transformers import tails were the harness killing a slow start at 1500 s (each failed attempt
+  lasted ~25 min), not model or GPU faults (the RTX PRO 6000 segfault, CP14b, is a separate real fault).
+  The 251 s start in diagnostic 13822278 was a quiet-GPFS moment. Fix: `server.startup_timeout_s: 3600` in
+  `configs/e12_modelsize.yaml` (startup only; not part of run ids or measurements; picked up by the pending A6000
+  workers 13822538-41 when they start).
+* **Trace/counter at prefill batch 1 on Qwen2.5-1.5B (L40S):** all 6 reps (bf16 + int4) at 2.1-6.3%; int4 r1 (6.28%)
+  and r2 (5.94%) fail the 5% gate and are excluded (rule 3; not rerun: systematic). Requests are ~20 ms power pulses
+  that the 100 ms trace aliases; the counter (Zeus, headline) is unaffected. That cell has 1 valid rep (r0).
+  The E12 paper text must state this exclusion.
+* Next: as in CP14.

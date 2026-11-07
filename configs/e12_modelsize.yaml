@@ -4,6 +4,12 @@
 base: experiment.yaml
 experiment: e12
 
+# Startup only (not a measurement setting). In Nov 2026 a cold vLLM start spends 18-20 min importing Python
+# from GPFS (three imports: CLI, model inspection subprocess, EngineCore), so starts took 1369-1489 s and
+# often hit the 1500 s default (CLAUDE.md CP14c).
+server:
+  startup_timeout_s: 3600
+
 grid:
   models: [qwen2.5-0.5b, qwen2.5-1.5b, qwen2.5-3b]
   precisions: [bf16, int4]
