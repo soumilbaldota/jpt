@@ -7,7 +7,7 @@ Separating hardware, precision and batching in LLM inference energy
 
 ## Current state
 
-_Updated 2026-11-07 (CP15; details in CLAUDE.md). Main grid and extensions E7–E12 COMPLETE (main grid + E7–E11: 2,259 runs valid, 0 excluded; E12: 360 runs, 2 excluded by the 5% rule). E13 (serving engine) is INCOMPLETE and held out of the paper. A100 results (separate branch, paused) are noted below but not yet in the analysis._
+_Updated 2026-11-07 (CP16; details in CLAUDE.md). Main grid and extensions E7–E12 COMPLETE (main grid + E7–E11: 2,259 runs valid, 0 excluded; E12: 360 runs, 2 excluded by the 5% rule). E13 redesigned as vLLM vs SGLang vs llama.cpp: queued, held out of the paper until measured. A100 results (separate branch, paused) are noted below but not yet in the analysis._
 
 | stage | status |
 |---|---|
@@ -27,7 +27,7 @@ _Updated 2026-11-07 (CP15; details in CLAUDE.md). Main grid and extensions E7–
 | E11 MoE (Qwen3-30B-A3B, Qwen's FP8 / GPTQ-Int4) | **complete** on A6000, L40S (120 valid runs, 0 excluded; 0.45–0.63× dense J/tok at b1, crossover at b4–b16); `configs/e11_moe.yaml` |
 | Latency targets, TDP audit | done; in the paper (Sec. "Latency targets", Q2) |
 | **E12 model size** (Qwen2.5 0.5B/1.5B/3B × BF16, INT4) | **complete** on A6000, L40S (360 runs; 2 excluded: L40S 1.5B INT4 prefill b1, trace/counter 5.9–6.3%). Batch-1 INT4 gain rises with size (A6000 1.41× at 0.5B → 2.67–2.87× at 8B; L40S 1.43× → 2.96–3.00×). RTX PRO 6000 not run (vLLM segfault in a Triton kernel load, CP14b); `configs/e12_modelsize.yaml` |
-| E13 serving engine (HF backend) | incomplete: 0.5B complete on L40, L40S; 1.5B 2–3/30; RTX PRO 6000 0.5B 29/30. Held out of the paper (`HOLD` in `src/jpt/paper.py`): its text claims invariance that its own numbers contradict (CP15) |
+| **E13 serving engines** (vLLM vs SGLang 0.5.19 vs llama.cpp b12189; Qwen2.5 0.5B/1.5B, Llama-3-8B; BF16) | **queued** (CP16): 12 groups on A6000 + L40S (`configs/e13_engines.yaml`, `scripts/engine_serve`); vLLM cells from E12 + main grid. Workers 13832436-47; L40S expected Nov 7-8, A6000 Nov 9-10. Paper section on HOLD until rewritten. (The earlier HF-backend E13 is retired; its runs are kept, not analysed.) |
 | **A100-SXM4-40GB** (standalone VM, branch `origin/a100-experiments`) | **paused**; E0, E3 (180), E5 (60), E6 (36) complete, E8 12 runs; 288 runs, 0 invalid. Decode J/token 0.48–0.80× the A6000. Data only in that branch's `results/backups/a100_snapshot_latest.tar.gz`; not yet in the analysis or paper (provenance checks in CLAUDE.md CP14). Remaining sweeps will run on the VM later |
 
 Headline (2,259 valid runs, 0 excluded): batching 1→64 cuts J/token by a median of 18.7×,
@@ -43,7 +43,7 @@ window edges only.
 E7–E12: all groups `complete` (table below). No jobs in flight (2026-11-07). E12 ran with
 `-p short --qos=h012 --time=12:00:00 --constraint=<A6000|l40s> --exclude=ins082,ins058,ins094 scripts/worker_e12.sbatch`;
 a group the worker refuses (>= 6 failure records) runs with `scripts/grid_group.sbatch <gpu> <config> <model> <precision>`.
-E13 1.5B groups are not resubmitted yet.
+E13 (serving engines) workers 13832436-47 queued on `burst --time=04:00:00` (`sbatch -p burst --qos=burst --time=04:00:00 --constraint=<A6000|l40s> scripts/worker_e13.sbatch --precisions <bf16-sglang|bf16-llamacpp>`).
 
 | experiment | GPU(s) | models & precisions | runs | status |
 |---|---|---|---|---|

@@ -502,3 +502,40 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
 * Next: (1) E13: resubmit 1.5B groups (`configs/e13_framework.yaml`; stale claims from 13728805/07/18 are re-claimable),
   then rewrite its text as above; (2) A100 (CP14 provenance checks, sweeps on the VM later); (3) Drive backup
   (`bash scripts/backup_drive.sh`) now that E12 raw data is final; (4) human: verify the Q2 published figures.
+
+### 2026-11-07 15:30 — CP16: E13 redesigned (vLLM vs SGLang vs llama.cpp); 12 groups queued
+* User (2026-11-07): "I would like 3 serving engines, llama.cpp, vLLM, SGLang". The HF-backend E13 (configs/e13_framework.yaml)
+  is retired: its runs stay in results/raw (exp e13, precision bf16) but are not analysed; its generated outputs were removed.
+* Design (`configs/e13_engines.yaml`, exp e13): main-grid workload, batches, phases, 3 reps; BF16, same weights; models
+  Qwen2.5-0.5B, Qwen2.5-1.5B, Llama-3-8B; GPUs A6000 + L40S. Engines are precision keys `bf16-sglang`, `bf16-llamacpp`
+  (run ids distinct from the HF runs). vLLM = E12 runs (Qwen2.5) and main grid (Llama-3-8B), same GPUs. 12 groups.
+  Harness binary unchanged (5423d04ea1d1): `server.exe: scripts/engine_serve` maps the vLLM-style args to each engine
+  (context per request 2176, 64 seqs, prefill budget, mem fraction, no prefix cache, seed; unknown args = error).
+* SGLang: `.venv-sglang` (`bash scripts/setup_python.sh sglang`), **0.5.19** = last release with CUDA 12.9 kernels
+  (sglang-kernel 0.4.6.post1+cu129 from GitHub; PyPI kernels >= 0.4.7 link libcudart.so.13, need driver >= 580). Same torch
+  2.13.0+cu129 / FlashInfer 0.6.18.post1 (+ cu129 AOT cache) as the vLLM venv; overrides in `envs/sglang-overrides.txt`
+  (cuda-python 12.9, torchvision 0.28.0+cu129: 0.29.2 broke the import with "torchvision::nms does not exist").
+  Default attention backend on sm86/89 = FlashInfer. Import verified on an A6000 node; not yet run on a GPU.
+* llama.cpp: tag **b12189**, `scripts/build_llamacpp.sh` (static, sm86;89) with the A6000 nodes' system CUDA 12.9 toolkit
+  (`cuda/12.3` module points to a toolkit missing on most nodes; pip nvcc wheels ship only ptxas; build with CPUs only on an
+  A6000 node: `srun ... --constraint=A6000` without --gres). Runtime cudart/cuBLAS 12.9 from the serve venv (LD_LIBRARY_PATH in
+  engine_serve). cpp-httplib keep-alive raised to 1 h, no per-connection cap (smoke: every batch-64 run lost a request,
+  "error sending request", on keep-alive connections the server was closing after 5 s; uvicorn has no request cap).
+  Flags: `-np 64 -c 64*2176` (per-slot KV, 2304 tokens after llama.cpp's padding), `-ngl 999 --fit off --no-cache-prompt
+  --cache-ram 0`. BF16 GGUFs: `scripts/convert_gguf.sh` (llama.cpp's converter in `.venv-gguf`), `cache/gguf/`, SHA-256 in
+  `models/MANIFEST_gguf.json`.
+* Smoke tests (`cache/smoke_e13/`, not results/): A6000 llama.cpp b1 OK (exact token counts, so no extra BOS on Llama-3;
+  Llama-3-8B decode b1 6.95 J/tok = vLLM's 6.95; Qwen2.5-0.5B b1 0.72 vs vLLM 0.63; b64 0.115 vs 0.027 at only 104 W) before the
+  keep-alive fix. **ins091 (A6000): NVML energy counter returns NOT_READY (code 27)**; excluded in worker_e13.sbatch.
+* Slurm: priority = fair-share only (QoS/partition factors are 0; short and burst share nodes and tier). A6000 is the most
+  contested GPU. Queued 2026-11-07 15:00 on `burst --time=04:00:00` (jobs requeue on time limit): workers 13832436-38
+  (A6000 sglang), 13832439-41 (A6000 llamacpp), 13832442-44 (L40S sglang), 13832445-47 (L40S llamacpp), each
+  `--precisions <engine>`; A6000 smoke 13831744 (sglang), 13831927 (llamacpp). Estimates: L40S 18:27 Nov 7 to 02:25 Nov 8;
+  A6000 Nov 9-10.
+* E13 paper section stays on HOLD (`HOLD` in `src/jpt/paper.py`); analysis already rewritten (`engines_table`, `plot_engines`,
+  `paper_ext.framework` -> `\Engine*` macros, `tables/engines.tex`); `results_e13.tex` text still the old HF text: rewrite it
+  against the macros, then remove "Framework" from HOLD.
+* Next: (1) `jpt status --config configs/e13_engines.yaml`; read `results/logs/slurm/jpt-e13_*.out` (batch-64 runs, token counts,
+  trace/counter); failures in `results/logs/failures/e13__*`; (2) if an engine fails systematically, cancel its workers, fix,
+  resubmit; (3) when the L40S groups are done: analyze, look at the figure, write results_e13.tex (or L40S only if the A6000
+  is still queued); (4) A100 and Q2 verification as before.
