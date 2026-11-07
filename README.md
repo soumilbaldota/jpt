@@ -7,7 +7,7 @@ Separating hardware, precision and batching in LLM inference energy
 
 ## Current state
 
-_Updated 2026-11-06 (CP14; details in CLAUDE.md). Main grid and extensions E7–E11 COMPLETE (2,259 runs valid, 0 excluded). E12 (model size) and E13 (serving engine) are INCOMPLETE; E12 jobs resubmitted. A100 results (separate branch, paused) are noted below but not yet in the analysis._
+_Updated 2026-11-07 (CP15; details in CLAUDE.md). Main grid and extensions E7–E12 COMPLETE (main grid + E7–E11: 2,259 runs valid, 0 excluded; E12: 360 runs, 2 excluded by the 5% rule). E13 (serving engine) is INCOMPLETE and held out of the paper. A100 results (separate branch, paused) are noted below but not yet in the analysis._
 
 | stage | status |
 |---|---|
@@ -18,7 +18,7 @@ _Updated 2026-11-06 (CP14; details in CLAUDE.md). Main grid and extensions E7–
 | E5 INT4 + 16-bit KV ablation | complete on A6000, L40S, L40 (180 runs) |
 | E6 L4-sized memory budget | complete (A6000, both models; 36 runs) |
 | E4 accuracy | complete: 8 (model, precision, GPU) rows × 4 tasks |
-| Q2, analysis, paper | done; `bash paper/build.sh` regenerates everything (`paper/main.pdf`, 12 pages; all extension sections active) |
+| Q2, analysis, paper | done; `bash paper/build.sh` regenerates everything (`paper/main.pdf`, 14 pages; E7–E12 sections active, E13 held). `pdflatex` exists only on compute nodes: run the LaTeX passes with `srun` (CLAUDE.md CP15) |
 | **Open (human)** | verify the 21 published figures in `literature/published_figures.csv` (`status=entered` → `verified`); worksheet: `literature/VERIFY.md` |
 | E7 context length (128 → 64K prompt tokens) | **complete** on A6000, L40S (954 valid runs, 0 excluded); `configs/e7_context.yaml` |
 | E8 output length (128 → 4K) | **complete** on A6000, L40S (195 valid runs, 0 excluded); `configs/e8_output.yaml` |
@@ -26,8 +26,8 @@ _Updated 2026-11-06 (CP14; details in CLAUDE.md). Main grid and extensions E7–
 | E10 tensor parallel (2 × A6000) | **complete** (90 valid runs, 0 excluded; TP=2 vs TP=1 dense overhead 4–19%, enables Qwen MoE BF16 61 GB); `configs/e10_tp.yaml` |
 | E11 MoE (Qwen3-30B-A3B, Qwen's FP8 / GPTQ-Int4) | **complete** on A6000, L40S (120 valid runs, 0 excluded; 0.45–0.63× dense J/tok at b1, crossover at b4–b16); `configs/e11_moe.yaml` |
 | Latency targets, TDP audit | done; in the paper (Sec. "Latency targets", Q2) |
-| **E12 model size** (Qwen2.5 0.5B/1.5B/3B × BF16, INT4) | **incomplete** (CP14): L40S 4/6 groups complete (INT4 1.5B 25/30, INT4 3B 21/30); A6000 and RTX PRO 6000 0 runs (vLLM failed to start Qwen2.5). L40S workers 13822280-81 and A6000/R6000 diagnostics 13822278-79 submitted 2026-11-06. `paper/sections/results_e12.tex` was written on partial data: recheck after completion |
-| E13 serving engine (HF backend) | incomplete: 0.5B complete on L40, L40S; 1.5B 2–3/30; RTX PRO 6000 0.5B 29/30 |
+| **E12 model size** (Qwen2.5 0.5B/1.5B/3B × BF16, INT4) | **complete** on A6000, L40S (360 runs; 2 excluded: L40S 1.5B INT4 prefill b1, trace/counter 5.9–6.3%). Batch-1 INT4 gain rises with size (A6000 1.41× at 0.5B → 2.67–2.87× at 8B; L40S 1.43× → 2.96–3.00×). RTX PRO 6000 not run (vLLM segfault in a Triton kernel load, CP14b); `configs/e12_modelsize.yaml` |
+| E13 serving engine (HF backend) | incomplete: 0.5B complete on L40, L40S; 1.5B 2–3/30; RTX PRO 6000 0.5B 29/30. Held out of the paper (`HOLD` in `src/jpt/paper.py`): its text claims invariance that its own numbers contradict (CP15) |
 | **A100-SXM4-40GB** (standalone VM, branch `origin/a100-experiments`) | **paused**; E0, E3 (180), E5 (60), E6 (36) complete, E8 12 runs; 288 runs, 0 invalid. Decode J/token 0.48–0.80× the A6000. Data only in that branch's `results/backups/a100_snapshot_latest.tar.gz`; not yet in the analysis or paper (provenance checks in CLAUDE.md CP14). Remaining sweeps will run on the VM later |
 
 Headline (2,259 valid runs, 0 excluded): batching 1→64 cuts J/token by a median of 18.7×,
@@ -40,9 +40,10 @@ window edges only.
 
 ### Status of experiment jobs
 
-E7–E11: all groups `complete`, 0 excluded runs (table below). In flight since 2026-11-06 (CP14):
-E12 L40S workers 13822280-81 (`-p short --qos=h012 --time=12:00:00 --constraint=l40s scripts/worker_e12.sbatch`)
-and the vLLM start diagnostics 13822278 (A6000) / 13822279 (R6000). The A6000 E12 workers follow once the diagnosis is in.
+E7–E12: all groups `complete` (table below). No jobs in flight (2026-11-07). E12 ran with
+`-p short --qos=h012 --time=12:00:00 --constraint=<A6000|l40s> --exclude=ins082,ins058,ins094 scripts/worker_e12.sbatch`;
+a group the worker refuses (>= 6 failure records) runs with `scripts/grid_group.sbatch <gpu> <config> <model> <precision>`.
+E13 1.5B groups are not resubmitted yet.
 
 | experiment | GPU(s) | models & precisions | runs | status |
 |---|---|---|---|---|
@@ -51,6 +52,7 @@ and the vLLM start diagnostics 13822278 (A6000) / 13822279 (R6000). The A6000 E1
 | E9 open-loop | A6000, L40S | Granite, Llama × BF16, INT4 | 144 | complete (0 excluded) |
 | E10 tensor parallel | 2 × A6000 | Granite, Llama, Qwen3-30B × BF16 | 90 | complete (0 excluded) |
 | E11 MoE | A6000, L40S | Qwen3-30B-A3B × FP8, INT4 | 120 | complete (0 excluded) |
+| E12 model size | A6000, L40S | Qwen2.5 0.5B, 1.5B, 3B × BF16, INT4 | 360 | complete (2 excluded, 5% rule) |
 
 ## Layout
 

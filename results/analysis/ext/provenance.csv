@@ -3,6 +3,31 @@ e10,99a716e,cdfa88fa6849,False,,90
 e11,99a716e,cdfa88fa6849,False,,60
 e11,aeffb99,cdfa88fa6849,False,,30
 e11,d076ef6,cdfa88fa6849,False,,30
+e12,2436fc5,5423d04ea1d1,False,,150
+e12,2436fc5,5423d04ea1d1,True,"M src/jpt/extensions.py
+ M src/jpt/paper_ext.py",30
+e12,71a4389,5423d04ea1d1,False,,14
+e12,85dba01,5423d04ea1d1,True,"M configs/experiment.yaml
+ M harness/src/config.rs
+ M harness/src/grid.rs
+ M src/jpt/analyze.py
+ M src/jpt/extensions.py
+ M src/jpt/paper.py
+ M src/jpt/paper_ext.py
+?? configs/e12_modelsize.yaml
+?? configs/e13_framework.yaml
+?? src/jpt/hf_server.py",166
+e13,85dba01,5423d04ea1d1,True,"M configs/experiment.yaml
+ M harness/src/config.rs
+ M harness/src/grid.rs
+ M src/jpt/analyze.py
+ M src/jpt/extensions.py
+ M src/jpt/paper.py
+ M src/jpt/paper_ext.py
+?? configs/e12_modelsize.yaml
+?? configs/e13_framework.yaml
+?? src/jpt/hf_server.py",29
+e13,98c6f7d,5423d04ea1d1,False,,70
 e7,0207fd8,cdfa88fa6849,True,M src/jpt/extensions.py,234
 e7,5af1ed8,cdfa88fa6849,False,,246
 e7,67a837d,cdfa88fa6849,False,,126

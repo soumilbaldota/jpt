@@ -101,7 +101,7 @@ def generate(an: Path, paper: Path, M: dict, macro_name, fmt, esc, table, model_
     # ---------------------------------------------------------------- provenance of the extension runs
     prov = _read(ext / "provenance.csv")
     if not prov.empty:
-        M["NExtRuns"] = str(int(prov.n_runs.sum()))
+        M["NExtRuns"] = f"{int(prov.n_runs.sum()):,}".replace(",", "{,}")
         nb = prov.binary_sha256.nunique()
         M["ExtBinariesPhrase"] = "one harness binary" if nb == 1 else f"{nb} harness binaries"
         M["ExtBinaries"] = ", ".join(rf"\texttt{{{b}}}" for b in sorted(prov.binary_sha256.dropna().unique()))
