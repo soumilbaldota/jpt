@@ -15,6 +15,7 @@ models/*
 !models/MANIFEST.json
 !models/MANIFEST_staged.json
 !models/MANIFEST_checkpoints.json
+!models/MANIFEST_gguf.json
 checkpoints/*.tmp
 harness/target/
 results/claims/

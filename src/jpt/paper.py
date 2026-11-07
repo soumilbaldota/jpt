@@ -544,7 +544,7 @@ def main(argv=None):
                                 ("Open", "results_e9", ("Open",)), ("Tp", "results_e10", ("Tp",)),
                                 ("Moe", "results_e11", ("Moe", "DenseBatch")),
                                 ("ModelSize", "results_e12", ("ModelSize",)),
-                                ("Framework", "results_e13", ("Framework",))]:
+                                ("Framework", "results_e13", ("Engine",))]:
         p = PAPER / "sections" / f"{sec}.tex"
         if not p.exists():
             continue

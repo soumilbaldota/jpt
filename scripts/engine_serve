@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# E13 (serving engines): start SGLang or llama.cpp from the harness's vLLM-style command line
+# (configs/e13_engines.yaml sets server.exe to this script; the precision's vllm_args carry --engine).
+#   engine_serve serve <model_path> --host H --port P --served-model-name N --max-model-len L --max-num-seqs S
+#     --max-num-batched-tokens T --gpu-memory-utilization U --engine sglang|llamacpp --dtype bfloat16
+#     --no-enable-prefix-caching --seed 0
+# Each vLLM setting maps to the engine's equivalent where one exists (context per request, concurrent requests,
+# prefill token budget, KV memory fraction, no prefix cache, seed, dtype); everything else stays at the engine's
+# defaults. Unknown arguments are an error, so nothing is silently dropped. `exec`: the harness signals the
+# process group, and the engine is the process it started.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+[ "${1:-}" = serve ] && [ $# -ge 2 ] || { echo "usage: engine_serve serve <model_path> [vLLM-style args]" >&2; exit 2; }
+MODEL=$2; shift 2
+HOST=127.0.0.1 PORT="" NAME="" LEN="" SEQS="" TOKENS="" UTIL="" ENGINE="" DTYPE="" SEED=0 NOPREFIX=0
+while [ $# -gt 0 ]; do
+  case $1 in
+    --host) HOST=$2; shift 2 ;;
+    --port) PORT=$2; shift 2 ;;
+    --served-model-name) NAME=$2; shift 2 ;;
+    --max-model-len) LEN=$2; shift 2 ;;
+    --max-num-seqs) SEQS=$2; shift 2 ;;
+    --max-num-batched-tokens) TOKENS=$2; shift 2 ;;
+    --gpu-memory-utilization) UTIL=$2; shift 2 ;;
+    --engine) ENGINE=$2; shift 2 ;;
+    --dtype) DTYPE=$2; shift 2 ;;
+    --seed) SEED=$2; shift 2 ;;
+    --no-enable-prefix-caching) NOPREFIX=1; shift ;;
+    *) echo "engine_serve: unsupported argument '$1'" >&2; exit 2 ;;
+  esac
+done
+for v in PORT NAME LEN SEQS TOKENS UTIL ENGINE DTYPE; do
+  [ -n "${!v}" ] || { echo "engine_serve: missing ${v}" >&2; exit 2; }
+done
+[ "$DTYPE" = bfloat16 ] || { echo "engine_serve: only --dtype bfloat16 is supported (got $DTYPE)" >&2; exit 2; }
+THREADS=${SLURM_CPUS_PER_TASK:-4}
+
+case $ENGINE in
+  sglang)
+    PY="$ROOT/.venv-sglang/bin/python"
+    echo "# engine_serve: sglang $("$PY" -c 'import importlib.metadata as m; print(m.version("sglang"), "sglang-kernel", m.version("sglang-kernel"), "torch", m.version("torch"), "flashinfer", m.version("flashinfer-python"))')"
+    args=(--model-path "$MODEL" --host "$HOST" --port "$PORT" --served-model-name "$NAME"
+          --context-length "$LEN" --max-running-requests "$SEQS"
+          --chunked-prefill-size "$TOKENS" --max-prefill-tokens "$TOKENS"
+          --mem-fraction-static "$UTIL" --dtype bfloat16 --random-seed "$SEED" --enable-metrics)
+    [ "$NOPREFIX" = 1 ] && args+=(--disable-radix-cache)
+    echo "# engine_serve: exec $PY -m sglang.launch_server ${args[*]}"
+    exec "$PY" -m sglang.launch_server "${args[@]}" ;;
+  llamacpp)
+    BIN="$ROOT/.tools/llama.cpp/build/bin/llama-server"
+    # GGUF converted from the same safetensors (scripts/convert_gguf.sh; SHA-256 in models/MANIFEST_gguf.json).
+    GGUF="$ROOT/cache/gguf/$(basename "$MODEL")-bf16.gguf"
+    [ -f "$GGUF" ] || { echo "engine_serve: missing $GGUF (run scripts/convert_gguf.sh)" >&2; exit 2; }
+    echo "# engine_serve: llama.cpp $(grep -E '^(tag|commit|cuda)=' "$ROOT/envs/llamacpp.lock.txt" | tr '\n' ' ')"
+    # CUDA 12.9 runtime + cuBLAS from the serve venv's NVIDIA wheels (scripts/build_llamacpp.sh).
+    NV="$ROOT/.venv/lib/python3.12/site-packages/nvidia"
+    export LD_LIBRARY_PATH="$NV/cuda_runtime/lib:$NV/cublas/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    # -np slots of LEN tokens each (-c is the total); all layers on the GPU; GPU memory is allocated as needed
+    # (no fraction setting), and the prefill token budget stays at llama.cpp's default batch sizes.
+    args=(-m "$GGUF" --host "$HOST" --port "$PORT" --alias "$NAME" -c "$((SEQS * LEN))" -np "$SEQS"
+          -ngl 999 --seed "$SEED" --metrics -t "$THREADS")
+    [ "$NOPREFIX" = 1 ] && args+=(${LLAMACPP_NO_PREFIX_ARGS:---cache-reuse 0})
+    echo "# engine_serve: exec $BIN ${args[*]}"
+    exec "$BIN" "${args[@]}" ;;
+  *) echo "engine_serve: unknown --engine '$ENGINE' (sglang|llamacpp)" >&2; exit 2 ;;
+esac
