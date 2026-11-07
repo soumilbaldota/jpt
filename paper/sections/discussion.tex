@@ -32,7 +32,7 @@ tokens at fixed concurrency, to isolate the three factors. The extensions test h
 carries: prompt length\ifdefined\ReadyContext{} (Sec.~\ref{sec:context})\fi, output
 length\ifdefined\ReadyOutLen{} (Sec.~\ref{sec:outlen})\fi, Poisson arrivals\ifdefined\ReadyOpen{}
 (Sec.~\ref{sec:openloop})\fi, latency targets (Sec.~\ref{sec:slo}), scale-out to two GPUs\ifdefined\ReadyTp{} (Sec.~\ref{sec:tp})\fi,
-mixture of experts\ifdefined\ReadyMoe{} (Sec.~\ref{sec:moe})\fi, model capacity scaling across 0.49B--30.5B parameters\ifdefined\ReadyModelSize{} (Sec.~\ref{sec:modelsize})\fi,
+mixture of experts\ifdefined\ReadyMoe{} (Sec.~\ref{sec:moe})\fi, model size from 0.5B to 8B\ifdefined\ReadyModelSize{} (Sec.~\ref{sec:modelsize})\fi,
 and cross-framework invariance against native PyTorch serving\ifdefined\ReadyFramework{} (Sec.~\ref{sec:framework})\fi.
 These sweeps demonstrate that our core conclusions---the dominance of batching, the memory-bound scaling regime at small batch, and the physical limits of tensor execution---are neither artifacts of vLLM nor unique to 8B architectures, but fundamental properties of GPU memory hierarchies. Absolute values for a real service will differ; the extensions show in which direction and roughly by how much.
 

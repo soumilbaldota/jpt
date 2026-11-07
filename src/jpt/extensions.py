@@ -237,57 +237,54 @@ def moe_table(s: pd.DataFrame, grid: pd.DataFrame) -> pd.DataFrame:
 def modelsize_table(s: pd.DataFrame, grid: pd.DataFrame) -> pd.DataFrame:
     """E12: Model size and quantization scaling sweep across 0.5B, 1.5B, 3B, 8B, and 30B MoE."""
     e12 = s[(s.exp == "e12") & (s.phase == "decode")]
-    if e12.empty and s.empty and grid.empty:
+    if e12.empty:
         return pd.DataFrame()
 
     rows = []
+    # Everything is per GPU: the E12 GPUs only, so every size point of a GPU comes from that GPU.
+    gpus = set(e12.gpu.unique())
     # 1. From e12 (Qwen2.5 0.5B, 1.5B, 3B)
     for r in e12.itertuples():
-        p_act = MODEL_PARAMS_B.get(r.model, np.nan)
-        p_tot = MODEL_FULL_PARAMS_B.get(r.model, np.nan)
         rows.append({
             "gpu": r.gpu, "model": r.model, "precision": r.precision, "batch": r.batch,
-            "params_active_b": p_act, "params_total_b": p_tot,
+            "params_active_b": MODEL_PARAMS_B.get(r.model, np.nan),
+            "params_total_b": MODEL_FULL_PARAMS_B.get(r.model, np.nan),
             "j_per_output_token": r.j_per_output_token_mean,
             "j_per_output_token_std": r.j_per_output_token_std,
-            "tpot_p50_ms": 1e3 * getattr(r, "tpot_p50_s_mean", np.nan),
+            "tpot_p90_ms": 1e3 * getattr(r, "tpot_p90_s_mean", np.nan),
             "mean_power_w": getattr(r, "mean_power_w_mean", np.nan),
             "output_tok_per_s": getattr(r, "output_tok_per_s_mean", np.nan),
-            "n_reps": r.n_reps, "source": "e12",
+            "n_reps": r.n_reps, "source": "e12", "dense": True,
         })
-    # 2. From grid (8B dense: Granite and Llama)
-    if not grid.empty:
-        gpus = set(e12.gpu.unique()) if not e12.empty else set(grid.gpu.unique())
-        g_match = grid[grid.gpu.isin(gpus) & grid.precision.isin(["bf16", "int4"]) & (grid.batch.isin([1, 4, 16, 28, 64]))]
+    # 2. From the main grid (8B dense: Granite and Llama; mean over its 3 valid reps), same GPUs
+    if not grid.empty and gpus:
+        g_match = grid[grid.gpu.isin(gpus) & grid.precision.isin(["bf16", "int4"]) & grid.batch.isin([1, 4, 16, 28, 64])]
         for r in g_match.itertuples():
-            p_act = MODEL_PARAMS_B.get(r.model, np.nan)
-            p_tot = MODEL_FULL_PARAMS_B.get(r.model, np.nan)
             rows.append({
                 "gpu": r.gpu, "model": r.model, "precision": r.precision, "batch": r.batch,
-                "params_active_b": p_act, "params_total_b": p_tot,
+                "params_active_b": MODEL_PARAMS_B.get(r.model, np.nan),
+                "params_total_b": MODEL_FULL_PARAMS_B.get(r.model, np.nan),
                 "j_per_output_token": r.j_per_output_token,
-                "j_per_output_token_std": 0.0,
-                "tpot_p50_ms": 1e3 * getattr(r, "tpot_p90_s", np.nan),
+                "j_per_output_token_std": np.nan,
+                "tpot_p90_ms": 1e3 * getattr(r, "tpot_p90_s", np.nan),
                 "mean_power_w": getattr(r, "mean_power_w", np.nan),
                 "output_tok_per_s": getattr(r, "output_tok_per_s", np.nan),
-                "n_reps": 3, "source": "grid",
+                "n_reps": 3, "source": "grid", "dense": True,
             })
-    # 3. From e11 (30B MoE: Qwen3-30B-A3B)
-    e11 = s[(s.exp == "e11") & (s.phase == "decode") & s.precision.isin(["bf16", "int4"])]
-    if not e11.empty:
-        for r in e11.itertuples():
-            p_act = MODEL_PARAMS_B.get(r.model, 3.30)
-            p_tot = MODEL_FULL_PARAMS_B.get(r.model, 30.5)
-            rows.append({
-                "gpu": r.gpu, "model": r.model, "precision": r.precision, "batch": r.batch,
-                "params_active_b": p_act, "params_total_b": p_tot,
-                "j_per_output_token": r.j_per_output_token_mean,
-                "j_per_output_token_std": r.j_per_output_token_std,
-                "tpot_p50_ms": 1e3 * getattr(r, "tpot_p50_s_mean", np.nan),
-                "mean_power_w": getattr(r, "mean_power_w_mean", np.nan),
-                "output_tok_per_s": getattr(r, "output_tok_per_s_mean", np.nan),
-                "n_reps": r.n_reps, "source": "e11",
-            })
+    # 3. From e11 (MoE Qwen3-30B-A3B, INT4 only: its BF16 needs TP=2, E10). Shown, never fitted with the dense models.
+    e11 = s[(s.exp == "e11") & (s.phase == "decode") & s.precision.isin(["bf16", "int4"]) & s.gpu.isin(gpus)]
+    for r in e11.itertuples():
+        rows.append({
+            "gpu": r.gpu, "model": r.model, "precision": r.precision, "batch": r.batch,
+            "params_active_b": MODEL_PARAMS_B.get(r.model, 3.30),
+            "params_total_b": MODEL_FULL_PARAMS_B.get(r.model, 30.5),
+            "j_per_output_token": r.j_per_output_token_mean,
+            "j_per_output_token_std": r.j_per_output_token_std,
+            "tpot_p90_ms": 1e3 * getattr(r, "tpot_p90_s_mean", np.nan),
+            "mean_power_w": getattr(r, "mean_power_w_mean", np.nan),
+            "output_tok_per_s": getattr(r, "output_tok_per_s_mean", np.nan),
+            "n_reps": r.n_reps, "source": "e11", "dense": False,
+        })
     if not rows:
         return pd.DataFrame()
     out = pd.DataFrame(rows).drop_duplicates(subset=["gpu", "model", "precision", "batch"])
@@ -587,41 +584,48 @@ def plot_vs_batch_pairs(t: pd.DataFrame, path: Path, series: list[tuple[str, str
 
 
 def plot_modelsize(ms: pd.DataFrame, path: Path):
+    """One row per GPU. Left: J/token vs active parameters (dense models joined; MoE as open markers).
+    Right: INT4 gain (BF16 J / INT4 J) of the dense models vs parameters."""
     if ms.empty:
         return
     import matplotlib.pyplot as plt
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 4.2), tight_layout=True)
-    _style(ax1)
-    _style(ax2)
-    # Panel 1: J/token vs active parameter count at batch 1 and batch 64 (BF16 & INT4)
-    for prec, ls in [("bf16", "-"), ("int4", "--")]:
-        c = PREC_COLORS.get(prec, "#333333")
-        for b in [1, 64]:
-            d = ms[(ms.precision == prec) & (ms.batch == b)].sort_values("params_active_b")
-            if not d.empty:
+    gpus = [g for g in GPU_LABEL if g in set(ms.gpu)] + sorted(set(ms.gpu) - set(GPU_LABEL))  # anchor (A6000) first
+    fig, axes = plt.subplots(len(gpus), 2, figsize=(10, 3.6 * len(gpus)), tight_layout=True, squeeze=False)
+    for (ax1, ax2), gpu in zip(axes, gpus):
+        _style(ax1)
+        _style(ax2)
+        g = ms[ms.gpu == gpu]
+        dense, moe = g[g.dense], g[~g.dense]
+        for prec, ls in [("bf16", "-"), ("int4", "--")]:
+            c = PREC_COLORS.get(prec, "#333333")
+            for b in [1, 64]:
                 marker = BATCH_MARKERS.get(b, "o")
-                ax1.plot(d.params_active_b, d.j_per_output_token, f"{marker}{ls}", color=c,
-                         label=f"{prec.upper()} b{b}", markersize=6, alpha=0.9)
-    ax1.set_xscale("log")
-    ax1.set_yscale("log")
-    ax1.set_xlabel("Active parameters (B)")
-    ax1.set_ylabel("J per output token")
-    ax1.legend(frameon=False, fontsize=8)
-    ax1.grid(True, which="both", linestyle=":", alpha=0.4)
-
-    # Panel 2: INT4 quantization gain (BF16 / INT4) vs parameter count
-    for b in [1, 16, 64]:
-        d = ms[ms.batch == b].dropna(subset=["int4_gain"]).sort_values("params_active_b")
-        if not d.empty:
-            marker = BATCH_MARKERS.get(b, "o")
-            ax2.plot(d.params_active_b, d.int4_gain, f"{marker}-", label=f"Batch {b}", markersize=6)
-    ax2.set_xscale("log")
-    ax2.set_xlabel("Active parameters (B)")
-    ax2.set_ylabel("INT4 gain (BF16 J / INT4 J)")
-    ax2.axhline(1.0, color="gray", linestyle=":", alpha=0.6)
-    ax2.legend(frameon=False, fontsize=8)
-    ax2.grid(True, which="both", linestyle=":", alpha=0.4)
-
+                d = dense[(dense.precision == prec) & (dense.batch == b)].sort_values("params_active_b")
+                if not d.empty:
+                    ax1.plot(d.params_active_b, d.j_per_output_token, f"{marker}{ls}", color=c,
+                             label=f"{prec.upper()} b{b}", markersize=6, alpha=0.9)
+                m = moe[(moe.precision == prec) & (moe.batch == b)]
+                if not m.empty:
+                    ax1.plot(m.params_active_b, m.j_per_output_token, marker, color=c, mfc="none", markersize=8,
+                             label=f"MoE {prec.upper()} b{b}")
+        ax1.set_xscale("log")
+        ax1.set_yscale("log")
+        ax1.set_xlabel("Active parameters (B)")
+        ax1.set_ylabel("J per output token")
+        ax1.set_title(GPU_LABEL.get(gpu, gpu), fontsize=10)
+        ax1.legend(frameon=False, fontsize=7, ncol=2)
+        ax1.grid(True, which="both", linestyle=":", alpha=0.4)
+        for b in [1, 16, 64]:
+            d = dense[dense.batch == b].dropna(subset=["int4_gain"]).drop_duplicates(["model"]).sort_values("params_active_b")
+            if not d.empty:
+                ax2.plot(d.params_active_b, d.int4_gain, f"{BATCH_MARKERS.get(b, 'o')}-", label=f"Batch {b}", markersize=6)
+        ax2.set_xscale("log")
+        ax2.set_xlabel("Active parameters (B)")
+        ax2.set_ylabel("INT4 gain (BF16 J / INT4 J)")
+        ax2.set_title(GPU_LABEL.get(gpu, gpu), fontsize=10)
+        ax2.axhline(1.0, color="gray", linestyle=":", alpha=0.6)
+        ax2.legend(frameon=False, fontsize=8)
+        ax2.grid(True, which="both", linestyle=":", alpha=0.4)
     fig.savefig(path, dpi=200)
     plt.close(fig)
 
@@ -697,9 +701,13 @@ def run(all_runs: pd.DataFrame, results: Path, out: Path, metric: str = "j_per_o
     prov = (ext_runs.assign(git_commit=ext_runs.git_commit.str[:7], binary_sha256=ext_runs.binary_sha256.str[:12])
             .groupby(["exp", "git_commit", "binary_sha256", "git_dirty", "dirty_files"], dropna=False).size()
             .rename("n_runs").reset_index()) if {"binary_sha256", "dirty_files"} <= set(all_runs) else pd.DataFrame()
+    # every invalid extension run, with the reason (rule 3: exclusions are reported, never dropped silently)
+    bad = ext_runs[~ext_runs.valid]
+    excl = bad[[c for c in ["run_id", "exp", "gpu", "model", "precision", "phase", "batch", "input_len", "output_len",
+                            "rep", "trace_vs_counter", "agreement_ok", "all_requests_ok", "short_run"] if c in bad]]
     for name, df in [("e7_context", ctx), ("e8_output", outl), ("e7_anchor", anc), ("e9_openloop", opn), ("slo", slo),
                      ("e10_tp", tp), ("e11_moe", moe), ("e12_modelsize", ms), ("e13_framework", fw),
-                     ("tdp_audit", tdp), ("q2_matched", q2), ("provenance", prov)]:
+                     ("tdp_audit", tdp), ("q2_matched", q2), ("provenance", prov), ("exclusions", excl)]:
         df.to_csv(ext / f"{name}.csv", index=False)
 
     f = ext / "figures"

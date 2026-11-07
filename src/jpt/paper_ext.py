@@ -315,74 +315,87 @@ def scaleout(ext: Path, M: dict, macro_name, fmt):
 
 
 def modelsize(ext: Path, M: dict, macro_name, fmt, table, paper: Path):
-    """E12 Model size and quantization scaling sweep across 0.5B, 1.5B, 3B, 8B, and 30B MoE."""
+    """E12 model size (Qwen2.5 0.5B/1.5B/3B + the 8B grid models), per GPU. The MoE is shown, never fitted."""
     ms = _read(ext / "e12_modelsize.csv")
     if ms.empty:
         return
     import numpy as np
-    models = sorted(ms.model.unique(), key=lambda m: ms[ms.model == m].params_active_b.iloc[0])
-    M["ModelSizeCount"] = str(len(models))
-    M["ModelSizeMinParams"] = fmt(ms.params_active_b.min(), 2)
-    M["ModelSizeMaxParams"] = fmt(ms.params_active_b.max(), 3)
+    label = {"qwen2.5-0.5b": "Qwen2.5-0.5B", "qwen2.5-1.5b": "Qwen2.5-1.5B", "qwen2.5-3b": "Qwen2.5-3B",
+             "llama-3-8b": "Llama-3-8B", "granite-3.3-8b": "Granite-3.3-8B", "qwen3-30b-a3b": "Qwen3-30B-A3B (MoE)"}
+    gpu_label = {"a6000": "RTX A6000", "l40s": "L40S", "l40": "L40"}
+    ms["dense"] = ms["dense"].astype(str).str.lower().isin(["true", "1"])
+    gpus = [g for g in ("a6000", "l40s", "l40") if g in set(ms.gpu)] + sorted(set(ms.gpu) - {"a6000", "l40s", "l40"})
+    dense = ms[ms.dense]
+    M["ModelSizeMinParams"] = fmt(dense.params_active_b.min(), 2)
+    M["ModelSizeMaxParams"] = fmt(dense.params_active_b.max(), 3)
+    M["ModelSizeGpus"] = " and ".join(gpu_label.get(g, g) for g in gpus)
 
-    for m in models:
-        dm = ms[ms.model == m]
-        m_tag = macro_name("ModelSize", m.replace(".", "").replace("-", ""))
-        for b in (1, 16, 64):
-            dmb = dm[dm.batch == b]
-            if not dmb.empty and pd.notna(dmb.int4_gain.iloc[0]):
-                M[m_tag + f"IntGainB{b}"] = fmt(dmb.int4_gain.iloc[0], 2)
-            if not dmb.empty and pd.notna(dmb.batch_gain.iloc[0]):
-                M[m_tag + f"BatchGainB{b}"] = fmt(dmb.batch_gain.iloc[0], 2)
-
-    for b in (1, 64):
-        db = ms[(ms.batch == b) & (ms.precision == "bf16")].dropna(subset=["params_active_b", "j_per_output_token"])
-        if len(db) >= 3:
-            log_p = np.log(db.params_active_b.values)
-            log_j = np.log(db.j_per_output_token.values)
-            alpha, _ = np.polyfit(log_p, log_j, 1)
-            b_word = "One" if b == 1 else "SixFour"
-            M[f"ModelSizeScalingExpB{b_word}"] = fmt(alpha, 2)
-
-    d_small = ms[(ms.params_active_b < 1.0) & (ms.batch == 64)]
-    d_large = ms[(ms.params_active_b >= 8.0) & (ms.batch == 64)]
-    if not d_small.empty and not d_large.empty:
-        M["ModelSizeSmallBatchGain"] = fmt(d_small.batch_gain.mean(), 2)
-        M["ModelSizeLargeBatchGain"] = fmt(d_large.batch_gain.mean(), 2)
+    def cell(d, model, prec, batch, col="j_per_output_token"):
+        v = d[(d.model == model) & (d.precision == prec) & (d.batch == batch)][col]
+        return float(v.iloc[0]) if len(v) else np.nan
 
     rows = []
-    for m in models:
-        dm = ms[ms.model == m]
-        p_act = dm.params_active_b.iloc[0]
-        p_tot = dm.params_total_b.iloc[0]
-        b1_bf = dm[(dm.batch == 1) & (dm.precision == "bf16")].j_per_output_token
-        b64_bf = dm[(dm.batch == 64) & (dm.precision == "bf16")].j_per_output_token
-        b1_int = dm[(dm.batch == 1) & (dm.precision == "int4")].j_per_output_token
-        b64_int = dm[(dm.batch == 64) & (dm.precision == "int4")].j_per_output_token
+    for g in gpus:
+        G = macro_name("ModelSize", g)
+        dg = ms[ms.gpu == g]
+        dd = dg[dg.dense]
+        models = sorted(dg.model.unique(), key=lambda m: (not dg[dg.model == m].dense.iloc[0],
+                                                           dg[dg.model == m].params_active_b.iloc[0]))
+        bgains = []
+        for m in models:
+            T = G + macro_name(m)
+            for b in (1, 64):
+                v = cell(dg, m, "int4", b, "int4_gain") if m in set(dd.model) else np.nan
+                if pd.notna(v):
+                    M[T + f"IntGainB{'One' if b == 1 else 'SixFour'}"] = fmt(v, 3)
+            bg = cell(dd, m, "bf16", 64, "batch_gain")
+            if pd.notna(bg):
+                M[T + "BatchGain"] = fmt(bg, 3)
+                bgains.append(bg)
+            j = {(p, b): cell(dg, m, p, b) for p in ("bf16", "int4") for b in (1, 64)}
+            act, tot = dg[dg.model == m].params_active_b.iloc[0], dg[dg.model == m].params_total_b.iloc[0]
+            par = f"{act:.2f}B" if abs(act - tot) < 1e-6 else f"{act:.1f}B / {tot:.1f}B"
+            g1, g64 = cell(dg, m, "int4", 1, "int4_gain"), cell(dg, m, "int4", 64, "int4_gain")
+            rows.append([gpu_label.get(g, g), label.get(m, m), par] + [fmt(j[k], 3) for k in
+                        [("bf16", 1), ("bf16", 64), ("int4", 1), ("int4", 64)]]
+                        + [f"{fmt(x, 3)}$\\times$" if pd.notna(x) else "--" for x in (g1, g64, bg)])
+        if bgains:
+            M[G + "BatchGainMin"], M[G + "BatchGainMax"] = fmt(min(bgains), 3), fmt(max(bgains), 3)
+        # the two 8B models as one range (one value when they agree to the printed digits)
+        big = dd[dd.params_active_b >= 8.0]
+        for b in (1, 64):
+            v = big[(big.precision == "int4") & (big.batch == b)].int4_gain.dropna()
+            if len(v) == 2:
+                lo, hi = fmt(v.min(), 3), fmt(v.max(), 3)
+                M[G + f"EightBIntGainB{'One' if b == 1 else 'SixFour'}"] = lo if lo == hi else f"{lo}--{hi}"
+        # MoE (INT4) vs the dense model of about the same active size (Qwen2.5-3B, 3.09B vs 3.3B active)
+        for b in (1, 64):
+            moe_j, d3_j = cell(dg, "qwen3-30b-a3b", "int4", b), cell(dd, "qwen2.5-3b", "int4", b)
+            if pd.notna(moe_j) and pd.notna(d3_j):
+                M[G + f"MoeOverThreeBIntB{'One' if b == 1 else 'SixFour'}"] = fmt(moe_j / d3_j, 3)
+        # power law J ~ P^alpha over the dense models (BF16), per GPU and batch
+        for b in (1, 64):
+            db = dd[(dd.batch == b) & (dd.precision == "bf16")].dropna(subset=["params_active_b", "j_per_output_token"])
+            if db.model.nunique() >= 4:
+                alpha = np.polyfit(np.log(db.params_active_b), np.log(db.j_per_output_token), 1)[0]
+                M[G + f"ScalingExpB{'One' if b == 1 else 'SixFour'}"] = fmt(alpha, 2)
 
-        j_b1_bf = fmt(b1_bf.iloc[0], 3) if len(b1_bf) else "--"
-        j_b64_bf = fmt(b64_bf.iloc[0], 3) if len(b64_bf) else "--"
-        j_b1_int = fmt(b1_int.iloc[0], 3) if len(b1_int) else "--"
-        j_b64_int = fmt(b64_int.iloc[0], 3) if len(b64_int) else "--"
-
-        gain_b1 = dm[dm.batch == 1].int4_gain.dropna()
-        gain_b1_str = f"{fmt(gain_b1.iloc[0], 2)}$\\times$" if len(gain_b1) else "--"
-
-        bg_bf = dm[(dm.batch == 64) & (dm.precision == "bf16")].batch_gain
-        bg_str = f"{fmt(bg_bf.iloc[0], 2)}$\\times$" if len(bg_bf) else "--"
-
-        lbl = (m.replace("qwen2.5-", "Qwen2.5-")
-               .replace("granite-3.3-8b", "Granite-3.3-8B")
-               .replace("llama-3-8b", "Llama-3-8B")
-               .replace("qwen3-30b-a3b", "Qwen3-30B (MoE)"))
-        rows.append([lbl, f"{p_act:.2f}B", f"{p_tot:.1f}B", j_b1_bf, j_b64_bf, j_b1_int, j_b64_int, gain_b1_str, bg_str])
+    excl = _read(ext / "exclusions.csv")
+    e = excl[excl.exp == "e12"] if not excl.empty and "exp" in excl else pd.DataFrame()
+    M["ModelSizeNExcluded"] = str(len(e))
+    if len(e):
+        M["ModelSizeMaxTraceGap"] = fmt(100 * e.trace_vs_counter.abs().max(), 2)
+        cells = sorted({(label.get(r.model, r.model), r.precision.upper(), r.phase, int(r.batch), gpu_label.get(r.gpu, r.gpu))
+                        for r in e.itertuples()})
+        M["ModelSizeExcludedCells"] = "; ".join(f"{m} {p} {ph}, batch {b}, {g}" for m, p, ph, b, g in cells)
 
     table(paper / "tables" / "modelsize.tex",
-          ["Model", "Active", "Total", "BF16 b1", "BF16 b64", "INT4 b1", "INT4 b64", "INT4 gain (b1)", "Batch gain"],
-          rows, "lrrrrrrrr",
-          "Energy per output token (\\Jt{}) across model scales from 0.49B to 30.5B parameters. "
-          "Quantization efficiency (INT4 gain) scales with parameter size as weight bandwidth pressure increases; "
-          "batch amortization ($1\\to 64$) shows hyperbolic scaling across all model sizes.",
+          ["GPU", "Model", "Params", "BF16 b1", "BF16 b64", "INT4 b1", "INT4 b64", "INT4 gain b1", "INT4 gain b64",
+           "BF16 b1/b64"],
+          rows, "llrrrrrrrr",
+          "Energy per output token (\\Jt{}, decode, mean of the valid repetitions) by model size. Qwen2.5 from E12, "
+          "the 8B models from the main grid, the MoE (active / total parameters; INT4 only, its BF16 needs two GPUs) "
+          "from E11. INT4 gain = BF16 \\Jt{} / INT4 \\Jt{}; last column = batch-1 / batch-64 \\Jt{} in BF16.",
           "tab:modelsize", wide=True)
 
 
