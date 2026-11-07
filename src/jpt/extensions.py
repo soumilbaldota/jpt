@@ -584,11 +584,25 @@ def plot_vs_batch_pairs(t: pd.DataFrame, path: Path, series: list[tuple[str, str
 
 
 def plot_modelsize(ms: pd.DataFrame, path: Path):
-    """One row per GPU. Left: J/token vs active parameters (dense models joined; MoE as open markers).
-    Right: INT4 gain (BF16 J / INT4 J) of the dense models vs parameters."""
+    """One row per GPU. Left: J/token vs active parameters (dense models; MoE as open markers).
+    Right: INT4 gain (BF16 J / INT4 J) of the dense models. Lines run through the mean of the two 8B
+    models (Llama-3-8B, Granite-3.3-8B); every model is still marked."""
     if ms.empty:
         return
     import matplotlib.pyplot as plt
+    from matplotlib.ticker import FuncFormatter, NullFormatter
+
+    def joined(d, col):
+        d = d.assign(size=np.where(d.params_active_b >= 8.0, "8B", d.model))
+        return d.groupby("size").agg(x=("params_active_b", "mean"), y=(col, "mean")).sort_values("x")
+
+    def xaxis(ax):
+        ax.set_xscale("log")
+        ax.set_xticks([0.5, 1, 2, 3, 8])
+        ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+        ax.xaxis.set_minor_formatter(NullFormatter())
+        ax.set_xlabel("Active parameters (B)")
+
     gpus = [g for g in GPU_LABEL if g in set(ms.gpu)] + sorted(set(ms.gpu) - set(GPU_LABEL))  # anchor (A6000) first
     fig, axes = plt.subplots(len(gpus), 2, figsize=(10, 3.6 * len(gpus)), tight_layout=True, squeeze=False)
     for (ax1, ax2), gpu in zip(axes, gpus):
@@ -597,30 +611,35 @@ def plot_modelsize(ms: pd.DataFrame, path: Path):
         g = ms[ms.gpu == gpu]
         dense, moe = g[g.dense], g[~g.dense]
         for prec, ls in [("bf16", "-"), ("int4", "--")]:
-            c = PREC_COLORS.get(prec, "#333333")
             for b in [1, 64]:
-                marker = BATCH_MARKERS.get(b, "o")
-                d = dense[(dense.precision == prec) & (dense.batch == b)].sort_values("params_active_b")
+                c, marker = PREC_COLORS.get(prec, "#333333"), BATCH_MARKERS.get(b, "o")
+                d = dense[(dense.precision == prec) & (dense.batch == b)]
                 if not d.empty:
-                    ax1.plot(d.params_active_b, d.j_per_output_token, f"{marker}{ls}", color=c,
-                             label=f"{prec.upper()} b{b}", markersize=6, alpha=0.9)
+                    j = joined(d, "j_per_output_token")
+                    ax1.plot(j.x, j.y, ls, color=c, alpha=0.9)
+                    ax1.plot(d.params_active_b, d.j_per_output_token, marker, color=c, markersize=6,
+                             label=f"{prec.upper()} b{b}")
+        for prec in ["bf16", "int4"]:
+            for b in [1, 64]:
                 m = moe[(moe.precision == prec) & (moe.batch == b)]
                 if not m.empty:
-                    ax1.plot(m.params_active_b, m.j_per_output_token, marker, color=c, mfc="none", markersize=8,
+                    ax1.plot(m.params_active_b, m.j_per_output_token, BATCH_MARKERS.get(b, "o"),
+                             color=PREC_COLORS.get(prec, "#333333"), mfc="none", markersize=8,
                              label=f"MoE {prec.upper()} b{b}")
-        ax1.set_xscale("log")
         ax1.set_yscale("log")
-        ax1.set_xlabel("Active parameters (B)")
+        xaxis(ax1)
         ax1.set_ylabel("J per output token")
         ax1.set_title(GPU_LABEL.get(gpu, gpu), fontsize=10)
         ax1.legend(frameon=False, fontsize=7, ncol=2)
         ax1.grid(True, which="both", linestyle=":", alpha=0.4)
         for b in [1, 16, 64]:
-            d = dense[dense.batch == b].dropna(subset=["int4_gain"]).drop_duplicates(["model"]).sort_values("params_active_b")
+            d = dense[dense.batch == b].dropna(subset=["int4_gain"]).drop_duplicates(["model"])
             if not d.empty:
-                ax2.plot(d.params_active_b, d.int4_gain, f"{BATCH_MARKERS.get(b, 'o')}-", label=f"Batch {b}", markersize=6)
-        ax2.set_xscale("log")
-        ax2.set_xlabel("Active parameters (B)")
+                j = joined(d, "int4_gain")
+                line, = ax2.plot(j.x, j.y, "-")
+                ax2.plot(d.params_active_b, d.int4_gain, BATCH_MARKERS.get(b, "o"), color=line.get_color(),
+                         markersize=6, label=f"Batch {b}")
+        xaxis(ax2)
         ax2.set_ylabel("INT4 gain (BF16 J / INT4 J)")
         ax2.set_title(GPU_LABEL.get(gpu, gpu), fontsize=10)
         ax2.axhline(1.0, color="gray", linestyle=":", alpha=0.6)
