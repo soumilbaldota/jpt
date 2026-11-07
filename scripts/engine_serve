@@ -12,7 +12,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 [ "${1:-}" = serve ] && [ $# -ge 2 ] || { echo "usage: engine_serve serve <model_path> [vLLM-style args]" >&2; exit 2; }
 MODEL=$2; shift 2
-HOST=127.0.0.1 PORT="" NAME="" LEN="" SEQS="" TOKENS="" UTIL="" ENGINE="" DTYPE="" SEED=0 NOPREFIX=0
+HOST=127.0.0.1 PORT="" NAME="" LEN="" SEQS="" TOKENS="" UTIL="" ENGINE="" DTYPE="" SEED=0 NOPREFIX=0 SGL_CG_MAX=""
 while [ $# -gt 0 ]; do
   case $1 in
     --host) HOST=$2; shift 2 ;;
@@ -26,6 +26,9 @@ while [ $# -gt 0 ]; do
     --dtype) DTYPE=$2; shift 2 ;;
     --seed) SEED=$2; shift 2 ;;
     --no-enable-prefix-caching) NOPREFIX=1; shift ;;
+    # E13 ablation (configs/e13_sglang_graphs.yaml): SGLang's largest decode CUDA-graph batch. Its default
+    # depends on GPU memory: 32 on 35-60 GB cards such as the A6000 and L40S (sglang/srt/arg_groups/memory_hook.py).
+    --sglang-cuda-graph-max-bs) SGL_CG_MAX=$2; shift 2 ;;
     *) echo "engine_serve: unsupported argument '$1'" >&2; exit 2 ;;
   esac
 done
@@ -44,9 +47,11 @@ case $ENGINE in
           --chunked-prefill-size "$TOKENS" --max-prefill-tokens "$TOKENS"
           --mem-fraction-static "$UTIL" --dtype bfloat16 --random-seed "$SEED" --enable-metrics)
     [ "$NOPREFIX" = 1 ] && args+=(--disable-radix-cache)
+    [ -n "$SGL_CG_MAX" ] && args+=(--cuda-graph-max-bs-decode "$SGL_CG_MAX")
     echo "# engine_serve: exec $PY -m sglang.launch_server ${args[*]}"
     exec "$PY" -m sglang.launch_server "${args[@]}" ;;
   llamacpp)
+    [ -z "$SGL_CG_MAX" ] || { echo "engine_serve: --sglang-cuda-graph-max-bs is for --engine sglang" >&2; exit 2; }
     BIN="$ROOT/.tools/llama.cpp/bin/llama-server"   # static build (scripts/build_llamacpp.sh)
     # GGUF converted from the same safetensors (scripts/convert_gguf.sh; SHA-256 in models/MANIFEST_gguf.json).
     GGUF="$ROOT/cache/gguf/$(basename "$MODEL")-bf16.gguf"
