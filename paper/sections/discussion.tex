@@ -18,7 +18,7 @@ sidecar on the same NVML counter.
 (iv)~\emph{Llama weights.} Llama-3-8B was served from an ungated mirror whose weight files are
 byte-identical to Meta's release (equal git object ids of every LFS pointer, and SHA-256
 verified after download).
-(v)~\emph{Extensions.} E7--E11 were added after the proposal in response to review. The MoE
+(v)~\emph{Extensions.} E7--E13 were added after the proposal (E7--E11 in response to review). The MoE
 model uses Qwen's own FP8 and INT4 checkpoints rather than our quantization recipe, and its BF16
 weights are measured only with two-way tensor parallelism (Sec.~\ref{sec:extmethod}).
 
@@ -32,9 +32,9 @@ tokens at fixed concurrency, to isolate the three factors. The extensions test h
 carries: prompt length\ifdefined\ReadyContext{} (Sec.~\ref{sec:context})\fi, output
 length\ifdefined\ReadyOutLen{} (Sec.~\ref{sec:outlen})\fi, Poisson arrivals\ifdefined\ReadyOpen{}
 (Sec.~\ref{sec:openloop})\fi, latency targets (Sec.~\ref{sec:slo}), scale-out to two GPUs\ifdefined\ReadyTp{} (Sec.~\ref{sec:tp})\fi,
-mixture of experts\ifdefined\ReadyMoe{} (Sec.~\ref{sec:moe})\fi, model size from 0.5B to 8B\ifdefined\ReadyModelSize{} (Sec.~\ref{sec:modelsize})\fi,
-and cross-framework invariance against native PyTorch serving\ifdefined\ReadyFramework{} (Sec.~\ref{sec:framework})\fi.
-These sweeps demonstrate that our core conclusions---the dominance of batching, the memory-bound scaling regime at small batch, and the physical limits of tensor execution---are neither artifacts of vLLM nor unique to 8B architectures, but fundamental properties of GPU memory hierarchies. Absolute values for a real service will differ; the extensions show in which direction and roughly by how much.
+mixture of experts\ifdefined\ReadyMoe{} (Sec.~\ref{sec:moe})\fi,\ifdefined\ReadyFramework\else{} and\fi{} model size from 0.5B to 8B\ifdefined\ReadyModelSize{} (Sec.~\ref{sec:modelsize})\fi\ifdefined\ReadyFramework,
+and cross-framework invariance against native PyTorch serving (Sec.~\ref{sec:framework})\fi.
+\ifdefined\ReadyFramework These sweeps demonstrate that our core conclusions---the dominance of batching, the memory-bound scaling regime at small batch, and the physical limits of tensor execution---are neither artifacts of vLLM nor unique to 8B architectures, but fundamental properties of GPU memory hierarchies. \fi Absolute values for a real service will differ; the extensions show in which direction and roughly by how much.
 
 \paragraph{Published figures.} The Q2 values were transcribed from the papers with page and table
 locations and verified against the published texts (Table~\ref{tab:q2}). Several are derived from rated

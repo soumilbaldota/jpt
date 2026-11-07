@@ -469,3 +469,36 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
   that the 100 ms trace aliases; the counter (Zeus, headline) is unaffected. That cell has 1 valid rep (r0).
   The E12 paper text must state this exclusion.
 * Next: as in CP14.
+
+### 2026-11-07 03:00 — CP15: E12 COMPLETE on A6000 + L40S; paper rebuilt; E13 held out of the paper
+* The last E12 group (A6000 Qwen2.5-0.5B BF16) had 6 failure records from ins094 (30 Oct), so the worker refused it
+  (`worker.rs`: >= 6 failures). `scripts/grid_group.sbatch <gpu> <config> <model> <prec>` runs one named group with
+  `jpt grid` and the same board fingerprint (failure records kept): job 13825566 (ins093), 30/30 runs in 74 min.
+  Slurm shows FAILED 0:13 after "complete" = SIGPIPE at exit, harmless (as for the workers).
+* `jpt status --config configs/e12_modelsize.yaml`: all 12 groups complete (6 A6000 + 6 L40S), 360 runs, 2 excluded
+  (L40S Qwen2.5-1.5B INT4 prefill b1 r1/r2, CP14c). A6000 max |trace/counter| 0.82%. One harness binary 5423d04ea1d1.
+* E12 results (decode J/token; `results/analysis/ext/e12_modelsize.csv`, `paper/tables/modelsize.tex`):
+  INT4 gain at b1 rises with size on both GPUs: A6000 1.41 / 2.00 / 2.18 / 2.67-2.87 (0.5B / 1.5B / 3B / 8B), L40S
+  1.43 / 2.23 / 2.49 / 2.96-3.00; at b64 A6000 1.12 -> 1.63-1.70, L40S 1.28 -> 1.86-1.88. Power-law exponent of BF16
+  J/token vs params: A6000 0.87 (b1) / 0.83 (b64), L40S 0.92 / 0.91. BF16 batch gain 1->64: 23-30x, non-monotonic in
+  size (peaks at 3B on both). MoE / Qwen2.5-3B INT4: 1.15-1.16x at b1, 2.4-2.8x at b64.
+* Paper: every E12 sentence rechecked against the final macros. Fixed: the exclusion explanation (request length
+  alone does not explain the L40S 1.5B prefill gap: 0.5B prefill requests are shorter, 10 ms vs 20 ms, and agree
+  within 0.3%; trace > counter in all 6 reps); method provenance sentence (now E7-E13, 1{,}962 runs, 2 binaries,
+  and it names the one harness edit in the dirty E12/E13 tree: optional `server.exe`, used only by E13);
+  "Five further experiments" -> workload (E7-E11), model size (E12), engine (E13).
+* **E13 held out of the paper** (`HOLD = {"Framework"}` in `src/jpt/paper.py`): with this analysis run all E13 macros
+  existed, so `\ReadyFramework` would have shown `results_e13.tex` and the abstract clause for the first time. Their text
+  contradicts the macros (claims batching "invariance" / "replicates the exact batch amortization curves ... within
+  4-100%" while the HF batch 1->16 gain is 1x vs vLLM 24x; HF/vLLM J/token 1.5-65x), and E13 1.5B groups are incomplete.
+  The E13 sentences in intro, discussion ("neither artifacts of vLLM ... fundamental properties of GPU memory
+  hierarchies") are now inside `\ifdefined\ReadyFramework`; method says E13 is not complete. Nothing was deleted.
+  To show E13: finish its groups, rewrite results_e13.tex + those clauses against the macros, remove "Framework" from HOLD.
+* Build: `pdflatex` is NOT installed on the login nodes (2402-login-001/002); it is on compute nodes (/usr/bin, TeX
+  Live 2020). `bash paper/build.sh` runs the analysis and then stops at pdflatex on a login node; run the LaTeX passes with
+  `srun -A edu -p short --qos=h012 -c 2 --mem=4G -t 15 --exclude=ins082,ins058 bash -c 'cd paper && pdflatex ... '`
+  (same four commands as build.sh). Result: 14 pages, 0 undefined refs, 0 overfull boxes; pages rendered and checked.
+* Not touched (flag for a human): Fig. 7 (E10 TP) has a clipped legend; the A100 branch data is still not in the analysis.
+* Next: (1) E13: resubmit 1.5B groups (`configs/e13_framework.yaml`; stale claims from 13728805/07/18 are re-claimable),
+  then rewrite its text as above; (2) A100 (CP14 provenance checks, sweeps on the VM later); (3) Drive backup
+  (`bash scripts/backup_drive.sh`) now that E12 raw data is final; (4) human: verify the Q2 published figures.

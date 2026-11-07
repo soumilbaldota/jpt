@@ -27,3 +27,6 @@ paper/*.blg
 paper/*.out
 paper/preview/
 paper/build_final.log
+
+# analysis caches (rebuilt from results/raw)
+results/analysis/*_cache.pkl
