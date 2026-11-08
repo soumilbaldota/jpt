@@ -2,7 +2,8 @@
 # E13 serving engines (configs/e13_engines.yaml): SGLang and llama.cpp groups on the A6000 and L40S
 # (vLLM cells come from E12 and the main grid). Extra args go to `jpt worker`, e.g. --precisions bf16-sglang.
 #   sbatch --constraint=l40s scripts/worker_e13.sbatch [--precisions bf16-sglang|bf16-llamacpp-fullbatch]
-# E13_CONFIG=configs/e13_sglang_graphs.yaml (sbatch --export=ALL,E13_CONFIG=...) runs the SGLang CUDA-graph ablation.
+# E13_CONFIG=configs/e13_sglang_graphs.yaml (sbatch --export=ALL,E13_CONFIG=...) runs the SGLang CUDA-graph ablation,
+# E13_CONFIG=configs/e13_llamacpp_sampling.yaml the llama.cpp GPU-sampling ablation.
 # (The earlier HF-backend E13 used configs/e13_framework.yaml; its runs are kept but not analysed.)
 #SBATCH --job-name=jpt-e13
 #SBATCH --account=edu

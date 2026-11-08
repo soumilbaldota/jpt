@@ -305,9 +305,12 @@ def modelsize_table(s: pd.DataFrame, grid: pd.DataFrame) -> pd.DataFrame:
 # decode CUDA graphs captured up to batch 64 (its default on 48 GB cards stops at 32); decode batch 64 only.
 # llama.cpp is "bf16-llamacpp-fullbatch" (logical batch = KV size). The retired "bf16-llamacpp" runs (default
 # logical batch, which starves requests in prefill batch 64; configs/e13_engines.yaml) are not used.
-ENGINE_OF = {"bf16-sglang": "sglang", "bf16-llamacpp-fullbatch": "llamacpp", "bf16-sglang-cg64": "sglang-cg64"}
+# "llamacpp-gpusampling" is the llama.cpp ablation (configs/e13_llamacpp_sampling.yaml): sampling on the GPU instead
+# of the CPU; decode batches 1, 16, 64.
+ENGINE_OF = {"bf16-sglang": "sglang", "bf16-llamacpp-fullbatch": "llamacpp", "bf16-sglang-cg64": "sglang-cg64",
+             "bf16-llamacpp-gpusampling": "llamacpp-gpusampling"}
 ENGINE_LABEL = {"vllm": "vLLM", "sglang": "SGLang", "llamacpp": "llama.cpp",
-                "sglang-cg64": "SGLang, decode graphs to 64"}
+                "sglang-cg64": "SGLang, decode graphs to 64", "llamacpp-gpusampling": "llama.cpp, GPU sampling"}
 
 
 def engines_table(runs: pd.DataFrame) -> pd.DataFrame:
@@ -656,8 +659,9 @@ def plot_engines(en: pd.DataFrame, path: Path):
     from matplotlib.ticker import FixedLocator, FuncFormatter, NullFormatter
     gpus = [g for g in GPU_LABEL if g in set(d.gpu)]
     models = [m for m in MODEL_PARAMS_B if m in set(d.model)]
-    colors = {"vllm": "#2a6fdb", "sglang": "#e07b00", "llamacpp": "#1b9e77", "sglang-cg64": "#e07b00"}
-    marks = {"vllm": "o", "sglang": "s", "llamacpp": "^", "sglang-cg64": "D"}
+    colors = {"vllm": "#2a6fdb", "sglang": "#e07b00", "llamacpp": "#1b9e77", "sglang-cg64": "#e07b00",
+              "llamacpp-gpusampling": "#1b9e77"}
+    marks = {"vllm": "o", "sglang": "s", "llamacpp": "^", "sglang-cg64": "D", "llamacpp-gpusampling": "v"}
     fig, axes = plt.subplots(len(models), len(gpus), figsize=(3.6 * len(gpus) + 0.6, 2.7 * len(models)),
                              squeeze=False, sharex=True, constrained_layout=True)
     for i, m in enumerate(models):
@@ -671,6 +675,9 @@ def plot_engines(en: pd.DataFrame, path: Path):
                 if e == "sglang-cg64":   # ablation: one cell (batch 64), open marker, no line
                     ax.plot(c.batch, c.j, marker=marks[e], color=colors[e], ls="none", ms=6, mfc="none", mew=1.4,
                             label=ENGINE_LABEL[e])
+                elif e == "llamacpp-gpusampling":   # ablation: batches 1, 16, 64, open markers, dashed
+                    ax.plot(c.batch, c.j, marker=marks[e], color=colors[e], ls="--", lw=1.2, ms=5.5, mfc="none",
+                            mew=1.3, label=ENGINE_LABEL[e])
                 else:
                     ax.plot(c.batch, c.j, marker=marks[e], color=colors[e], lw=1.6, ms=4.5, label=ENGINE_LABEL[e])
             ax.set_xscale("log")

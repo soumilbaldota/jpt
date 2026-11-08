@@ -9,6 +9,7 @@ import shutil
 from fractions import Fraction
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from .analyze import GPU_LABEL
@@ -410,7 +411,8 @@ ENGINE_MACRO = {"vllm": "Vllm", "sglang": "Sglang", "llamacpp": "Llamacpp"}
 
 def framework(ext: Path, M: dict, macro_name, fmt, table, paper: Path):
     """E13 serving engines (vLLM, SGLang, llama.cpp; BF16, same weights). Macros only from complete cells:
-    an engine's (gpu, model) contributes when its decode batch-1 and batch-64 cells and the matching vLLM cells exist."""
+    an engine's (gpu, model) contributes when its decode batch-1 and batch-64 cells and the matching vLLM cells
+    exist with 3 valid repetitions each."""
     from .extensions import MODEL_LABEL
     en = _read(ext / "e13_engines.csv")
     if en.empty:
@@ -420,7 +422,8 @@ def framework(ext: Path, M: dict, macro_name, fmt, table, paper: Path):
     cell = lambda d, g, m, e, b: d[(d.gpu == g) & (d.model == m) & (d.engine == e) & (d.batch == b)]
     keep = []   # (gpu, model, engine) with b1 and b64 for the engine and for vLLM
     for (g, m, e), _ in dec.groupby(["gpu", "model", "engine"]):
-        if all(len(cell(dec, g, m, x, b)) for x in {e, "vllm"} for b in (1, 64)):
+        if e in ENGINE_TEX and all(len(c := cell(dec, g, m, x, b)) and c.n_reps.iloc[0] >= 3
+                                   for x in {e, "vllm"} for b in (1, 64)):
             keep.append((g, m, e))
     if not keep:
         return
@@ -430,6 +433,8 @@ def framework(ext: Path, M: dict, macro_name, fmt, table, paper: Path):
         G, Mm, E = macro_name("Engine", g), macro_name("", m), ENGINE_MACRO[e]
         b1, b64 = cell(dec, g, m, e, 1).iloc[0], cell(dec, g, m, e, 64).iloc[0]
         M[f"{G}{Mm}{E}BatchGain"] = fmt(b64.batch_gain, 3)
+        M[f"{G}{Mm}{E}PowerBOne"], M[f"{G}{Mm}{E}PowerBSixFour"] = fmt(b1.mean_power_w, 3), fmt(b64.mean_power_w, 3)
+        M[f"{G}{Mm}{E}TokPerSBSixFour"] = fmt(b64.output_tok_per_s, 3)
         if e != "vllm":
             M[f"{G}{Mm}{E}OverVllmBOne"] = fmt(b1.over_vllm, 3)
             M[f"{G}{Mm}{E}OverVllmBSixFour"] = fmt(b64.over_vllm, 3)
@@ -495,3 +500,26 @@ def framework(ext: Path, M: dict, macro_name, fmt, table, paper: Path):
         M["EngineSglangGraphsOverVllmMin"], M["EngineSglangGraphsOverVllmMax"] = fmt(min(rat), 3), fmt(max(rat), 3)
         M["EngineSglangGraphsGainMin"], M["EngineSglangGraphsGainMax"] = fmt(min(gain), 3), fmt(max(gain), 3)
         M["EngineSglangGraphsGpus"] = " and ".join(GPU_LABEL.get(g, g) for g in GPU_LABEL if g in set(cg.gpu))
+    # llama.cpp with sampling on the GPU (engine "llamacpp-gpusampling", decode batches 1, 16, 64): per cell and batch,
+    # the gain over CPU sampling (default / GPU-sampling J), the ratio to vLLM, power and tok/s; batch gain 1 -> 64.
+    gs = dec[(dec.engine == "llamacpp-gpusampling") & (dec.n_reps >= 3)]
+    acc = {}
+    for r in gs.itertuples():
+        G, Mm, B = macro_name("Engine", r.gpu), macro_name("", r.model), {1: "BOne", 16: "BOneSix", 64: "BSixFour"}.get(r.batch)
+        d0 = cell(dec, r.gpu, r.model, "llamacpp", r.batch)
+        if B is None or not len(d0) or d0.n_reps.iloc[0] < 3:
+            continue
+        d0 = d0.iloc[0]
+        M[f"{G}{Mm}LlamacppGpuSamplingGain{B}"] = fmt(d0.j / r.j, 3)
+        M[f"{G}{Mm}LlamacppGpuSamplingOverVllm{B}"] = fmt(r.over_vllm, 3)
+        M[f"{G}{Mm}LlamacppGpuSamplingPower{B}"] = fmt(r.mean_power_w, 3)
+        M[f"{G}{Mm}LlamacppGpuSamplingTokPerS{B}"] = fmt(r.output_tok_per_s, 3)
+        acc.setdefault(("Gain", B), []).append(d0.j / r.j)
+        acc.setdefault(("OverVllm", B), []).append(r.over_vllm)
+        if r.batch == 64 and np.isfinite(r.batch_gain):
+            M[f"{G}{Mm}LlamacppGpuSamplingBatchGain"] = fmt(r.batch_gain, 3)
+            acc.setdefault(("BatchGain", ""), []).append(r.batch_gain)
+    for (what, B), v in acc.items():
+        M[f"EngineLlamacppGpuSampling{what}{B}Min"], M[f"EngineLlamacppGpuSampling{what}{B}Max"] = fmt(min(v), 3), fmt(max(v), 3)
+    if acc:
+        M["EngineLlamacppGpuSamplingCells"] = str(len(acc.get(("Gain", "BSixFour"), [])))

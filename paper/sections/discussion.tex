@@ -33,7 +33,7 @@ carries: prompt length\ifdefined\ReadyContext{} (Sec.~\ref{sec:context})\fi, out
 length\ifdefined\ReadyOutLen{} (Sec.~\ref{sec:outlen})\fi, Poisson arrivals\ifdefined\ReadyOpen{}
 (Sec.~\ref{sec:openloop})\fi, latency targets (Sec.~\ref{sec:slo}), scale-out to two GPUs\ifdefined\ReadyTp{} (Sec.~\ref{sec:tp})\fi,
 mixture of experts\ifdefined\ReadyMoe{} (Sec.~\ref{sec:moe})\fi,\ifdefined\ReadyFramework\else{} and\fi{} model size from 0.5B to 8B\ifdefined\ReadyModelSize{} (Sec.~\ref{sec:modelsize})\fi\ifdefined\ReadyFramework,
-and cross-framework invariance against native PyTorch serving (Sec.~\ref{sec:framework})\fi.
+and the serving engine (Sec.~\ref{sec:framework})\fi.
 \ifdefined\ReadyFramework These sweeps demonstrate that our core conclusions---the dominance of batching, the memory-bound scaling regime at small batch, and the physical limits of tensor execution---are neither artifacts of vLLM nor unique to 8B architectures, but fundamental properties of GPU memory hierarchies. \fi Absolute values for a real service will differ; the extensions show in which direction and roughly by how much.
 
 \paragraph{Published figures.} The Q2 values were transcribed from the papers with page and table
