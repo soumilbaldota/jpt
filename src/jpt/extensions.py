@@ -720,8 +720,13 @@ def run(all_runs: pd.DataFrame, results: Path, out: Path, metric: str = "j_per_o
     q2 = q2_matched(ctx, tdp)
     # which harness build measured each extension run (several commits can share one binary)
     ext_runs = all_runs[all_runs.exp != "grid"]
-    prov = (ext_runs.assign(git_commit=ext_runs.git_commit.str[:7], binary_sha256=ext_runs.binary_sha256.str[:12])
-            .groupby(["exp", "git_commit", "binary_sha256", "git_dirty", "dirty_files"], dropna=False).size()
+    # E13 runs of retired configurations (HF backend "bf16", llama.cpp default batch "bf16-llamacpp") are kept and
+    # counted here with analysed=False; the paper reports them separately.
+    retired = (ext_runs.exp == "e13") & ~ext_runs.precision.isin(list(ENGINE_OF))
+    prov = (ext_runs.assign(git_commit=ext_runs.git_commit.str[:7], binary_sha256=ext_runs.binary_sha256.str[:12],
+                            analysed=~retired, precision_retired=ext_runs.precision.where(retired))
+            .groupby(["exp", "analysed", "precision_retired", "git_commit", "binary_sha256", "git_dirty", "dirty_files"],
+                     dropna=False).size()
             .rename("n_runs").reset_index()) if {"binary_sha256", "dirty_files"} <= set(all_runs) else pd.DataFrame()
     # every invalid extension run, with the reason (rule 3: exclusions are reported, never dropped silently)
     bad = ext_runs[~ext_runs.valid]

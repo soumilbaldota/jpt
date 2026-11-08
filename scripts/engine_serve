@@ -12,7 +12,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 [ "${1:-}" = serve ] && [ $# -ge 2 ] || { echo "usage: engine_serve serve <model_path> [vLLM-style args]" >&2; exit 2; }
 MODEL=$2; shift 2
-HOST=127.0.0.1 PORT="" NAME="" LEN="" SEQS="" TOKENS="" UTIL="" ENGINE="" DTYPE="" SEED=0 NOPREFIX=0 SGL_CG_MAX="" LCPP_BATCH=""
+HOST=127.0.0.1 PORT="" NAME="" LEN="" SEQS="" TOKENS="" UTIL="" ENGINE="" DTYPE="" SEED=0 NOPREFIX=0 SGL_CG_MAX="" LCPP_BATCH="" LCPP_BS=0
 while [ $# -gt 0 ]; do
   case $1 in
     --host) HOST=$2; shift 2 ;;
@@ -31,6 +31,9 @@ while [ $# -gt 0 ]; do
     --sglang-cuda-graph-max-bs) SGL_CG_MAX=$2; shift 2 ;;
     # llama.cpp's logical batch (-b, default 2048 tokens): see the llamacpp case below.
     --llamacpp-batch-size) LCPP_BATCH=$2; shift 2 ;;
+    # Diagnostic only (cache/smoke_e13, not in any results config): llama.cpp's experimental GPU ("backend")
+    # sampling instead of its default CPU sampling.
+    --llamacpp-backend-sampling) LCPP_BS=1; shift ;;
     *) echo "engine_serve: unsupported argument '$1'" >&2; exit 2 ;;
   esac
 done
@@ -49,7 +52,7 @@ case $ENGINE in
           --chunked-prefill-size "$TOKENS" --max-prefill-tokens "$TOKENS"
           --mem-fraction-static "$UTIL" --dtype bfloat16 --random-seed "$SEED" --enable-metrics)
     [ "$NOPREFIX" = 1 ] && args+=(--disable-radix-cache)
-    [ -z "$LCPP_BATCH" ] || { echo "engine_serve: --llamacpp-batch-size is for --engine llamacpp" >&2; exit 2; }
+    [ -z "$LCPP_BATCH" ] && [ "$LCPP_BS" = 0 ] || { echo "engine_serve: --llamacpp-* options are for --engine llamacpp" >&2; exit 2; }
     [ -n "$SGL_CG_MAX" ] && args+=(--cuda-graph-max-bs-decode "$SGL_CG_MAX")
     echo "# engine_serve: exec $PY -m sglang.launch_server ${args[*]}"
     exec "$PY" -m sglang.launch_server "${args[@]}" ;;
@@ -80,6 +83,7 @@ case $ENGINE in
     # L40S; same on the A6000, 13835188), so the run never ended. With -b at least the KV size, every waiting
     # prompt joins the next step. The physical batch (-ub, the tokens per forward pass) stays at its default.
     [ -n "$LCPP_BATCH" ] && args+=(-b "$LCPP_BATCH")
+    [ "$LCPP_BS" = 1 ] && args+=(--backend-sampling)
     echo "# engine_serve: exec $BIN ${args[*]}"
     exec "$BIN" "${args[@]}" ;;
   *) echo "engine_serve: unknown --engine '$ENGINE' (sglang|llamacpp)" >&2; exit 2 ;;

@@ -1,21 +1,43 @@
-\subsection{Cross-framework serving engine invariance (E13)}
+\subsection{Serving engine (E13)}
 \label{sec:framework}
 
 \begin{figure}[t]\centering
-\IfFileExists{figures/e13_framework.png}{\includegraphics[width=\linewidth]{figures/e13_framework.png}}{}
-\caption{Left: Energy per output token (\Jt{}) vs.\ batch size for HuggingFace Transformers PyTorch-native serving (dashed) and vLLM (solid) across models.
-Right: HuggingFace execution overhead ratio ($J_{\text{HF}} / J_{\text{vLLM}}$) vs.\ batch size.}
-\label{fig:framework}
+\IfFileExists{figures/e13_engines.png}{\includegraphics[width=\linewidth]{figures/e13_engines.png}}{}
+\caption{Decode energy per output token vs.\ batch for three serving engines (BF16, the same weights and
+workload) on the RTX A6000 and the L40S. Open diamonds: SGLang with decode CUDA graphs captured up to batch~64
+(its default on these cards stops at 32).}
+\label{fig:engines}
 \end{figure}
 
-A key methodological question is whether our energy findings—the dominance of batching, memory-bound scaling at small batch, and power saturation profiles—are specific artifacts of vLLM's implementation (e.g., PagedAttention block allocation, CUDA graphs, C++ execution engine) or invariant physical properties of LLM inference. Experiment~E13 tests this by evaluating an alternative, PyTorch-native serving engine based on HuggingFace Transformers with standard KV caching against vLLM under identical workloads and prompt pools across batch sizes (Table~\ref{tab:framework} and Fig.~\ref{fig:framework}).
+Every result so far comes from vLLM. E13 serves the main-grid workload with two other engines, SGLang and
+llama.cpp, on three model sizes and two GPUs (Fig.~\ref{fig:engines}, Table~\ref{tab:engines}).
 
-\paragraph{Framework overhead.}
-Across matched configurations, the native HuggingFace engine consumes \FrameworkHfOverVllmMin--\FrameworkHfOverVllmMax$\times$ (median \FrameworkHfOverVllmMedian$\times$) more energy per token than vLLM. This difference is driven primarily by serving runtime efficiency: vLLM's fused PagedAttention kernels and custom CUDA execution eliminate host-side dispatch overhead, achieving higher token throughput. Because board power remains high during inference (near peak TDP in both engines), slower generation directly translates to higher integrated Joules per token.
+\paragraph{SGLang.}
+Up to batch~28, SGLang's decode \Jt{} is within
+\EngineSglangUpToTwentyEightOverVllmMin--\EngineSglangUpToTwentyEightOverVllmMax$\times$ of vLLM's in every
+cell, and from batch~4 up its prefill energy per prompt token is within
+\EnginePrefillSglangOverVllmFromFourMin--\EnginePrefillSglangOverVllmFromFourMax$\times$ (at prefill batch~1,
+a single short request, \EnginePrefillSglangOverVllmBOneMin--\EnginePrefillSglangOverVllmBOneMax$\times$).
+At decode batch~64 the two engines differ on the small models. For Qwen2.5-0.5B, SGLang uses
+\EngineASixZeroZeroZeroQwenTwoFiveZeroFivebSglangOverVllmBSixFour$\times$ (A6000) and
+\EngineLFourZerosQwenTwoFiveZeroFivebSglangOverVllmBSixFour$\times$ (L40S) vLLM's energy per token; for
+Qwen2.5-1.5B, \EngineASixZeroZeroZeroQwenTwoFiveOneFivebSglangOverVllmBSixFour$\times$ and
+\EngineLFourZerosQwenTwoFiveOneFivebSglangOverVllmBSixFour$\times$; for Llama-3-8B,
+\EngineASixZeroZeroZeroLlamaThreeEightbSglangOverVllmBSixFour$\times$ and
+\EngineLFourZerosLlamaThreeEightbSglangOverVllmBSixFour$\times$. On 48\,GB cards SGLang captures decode CUDA
+graphs only up to batch~32, so at batch~64 it launches every kernel from the host. For a small model the GPU then
+waits between kernels: Qwen2.5-0.5B on the L40S drew \EngineLFourZerosQwenTwoFiveZeroFivebSglangPowerBSixFour\,W
+instead of vLLM's \EngineLFourZerosQwenTwoFiveZeroFivebVllmPowerBSixFour\,W, but produced
+\EngineLFourZerosQwenTwoFiveZeroFivebSglangTokPerSBSixFour{} instead of
+\EngineLFourZerosQwenTwoFiveZeroFivebVllmTokPerSBSixFour{} tokens/s. Lower power did not mean lower energy.
+With decode graphs captured up to batch~64, the same cell ran at
+\EngineLFourZerosQwenTwoFiveZeroFivebSglangGraphsTokPerSBSixFour{} tokens/s and
+\EngineLFourZerosQwenTwoFiveZeroFivebSglangGraphsPowerBSixFour\,W. Across all six cells, captured graphs lowered
+SGLang's batch-64 \Jt{} by \EngineSglangGraphsGainMin--\EngineSglangGraphsGainMax$\times$ (most for the smallest
+model), to \EngineSglangGraphsOverVllmMin--\EngineSglangGraphsOverVllmMax$\times$ of vLLM's.
+With its defaults, SGLang's batch gain from 1 to 64 is \EngineSglangBatchGainMin--\EngineSglangBatchGainMax$\times$
+(vLLM \EngineVllmBatchGainMin--\EngineVllmBatchGainMax$\times$).
 
-\paragraph{Physical scaling invariance.}
-Despite the absolute energy offset, the fundamental physical scaling curves are quantitatively invariant between the two frameworks. Batching amortization from batch~1 to~16 achieves a \FrameworkHfBatchGainMax$\times$ reduction in HuggingFace and \FrameworkVllmBatchGainMax$\times$ in vLLM, agreeing within \FrameworkBatchGainAgreementMin--\FrameworkBatchGainAgreementMax\%. Both frameworks exhibit the exact same hyperbolic decay with batch size as DRAM weight streaming is amortized across concurrent requests. 
+% llama.cpp paragraph: written when the bf16-llamacpp-fullbatch groups are complete (CLAUDE.md CP17).
 
-This invariance demonstrates that our core conclusions—the primacy of batching over hardware generation, the transition from weight-bandwidth bound to compute/KV-bound regimes, and the power profiles of serving—reflect the underlying computer architecture of GPU memory hierarchies rather than idiosyncrasies of vLLM.
-
-\IfFileExists{tables/framework.tex}{\input{tables/framework}}{}
+\IfFileExists{tables/engines.tex}{\input{tables/engines}}{}

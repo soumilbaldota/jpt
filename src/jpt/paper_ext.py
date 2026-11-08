@@ -100,6 +100,11 @@ def generate(an: Path, paper: Path, M: dict, macro_name, fmt, esc, table, model_
 
     # ---------------------------------------------------------------- provenance of the extension runs
     prov = _read(ext / "provenance.csv")
+    if not prov.empty and "analysed" in prov:
+        ret = prov[~prov.analysed.astype(bool)]
+        M["NEngineRetiredHf"] = str(int(ret[ret.precision_retired == "bf16"].n_runs.sum()))
+        M["NEngineRetiredLlamacpp"] = str(int(ret[ret.precision_retired == "bf16-llamacpp"].n_runs.sum()))
+        prov = prov[prov.analysed.astype(bool)]
     if not prov.empty:
         M["NExtRuns"] = f"{int(prov.n_runs.sum()):,}".replace(",", "{,}")
         nb = prov.binary_sha256.nunique()
@@ -450,10 +455,11 @@ def framework(ext: Path, M: dict, macro_name, fmt, table, paper: Path):
             r = s_e.over_vllm
             M[f"Engine{ENGINE_MACRO[e]}OverVllmMin"], M[f"Engine{ENGINE_MACRO[e]}OverVllmMax"] = fmt(r.min(), 3), fmt(r.max(), 3)
             pr = pre.merge(k, on=["gpu", "model", "engine"])
-            pr = pr[(pr.engine == e) & pr.over_vllm.notna()].over_vllm
-            if not pr.empty:
-                M[f"EnginePrefill{ENGINE_MACRO[e]}OverVllmMin"], M[f"EnginePrefill{ENGINE_MACRO[e]}OverVllmMax"] = \
-                    fmt(pr.min(), 3), fmt(pr.max(), 3)
+            pr = pr[(pr.engine == e) & pr.over_vllm.notna()]
+            for sub, tag in [(pr, ""), (pr[pr.batch == 1], "BOne"), (pr[pr.batch >= 4], "FromFour")]:
+                if not sub.empty:
+                    M[f"EnginePrefill{ENGINE_MACRO[e]}OverVllm{tag}Min"] = fmt(sub.over_vllm.min(), 3)
+                    M[f"EnginePrefill{ENGINE_MACRO[e]}OverVllm{tag}Max"] = fmt(sub.over_vllm.max(), 3)
     M["EngineGpus"] = " and ".join(GPU_LABEL.get(g, g) for g in GPU_LABEL if g in set(k.gpu))
     table(paper / "tables" / "engines.tex",
           ["GPU", "Model", "Engine", "b1 \\Jt{}", "b64 \\Jt{}", "b1/b64", "/vLLM b1", "/vLLM b64",
