@@ -1,13 +1,13 @@
-exp,git_commit,binary_sha256,git_dirty,dirty_files,n_runs
-e10,99a716e,cdfa88fa6849,False,,90
-e11,99a716e,cdfa88fa6849,False,,60
-e11,aeffb99,cdfa88fa6849,False,,30
-e11,d076ef6,cdfa88fa6849,False,,30
-e12,2436fc5,5423d04ea1d1,False,,150
-e12,2436fc5,5423d04ea1d1,True,"M src/jpt/extensions.py
+exp,analysed,precision_retired,git_commit,binary_sha256,git_dirty,dirty_files,n_runs
+e10,True,,99a716e,cdfa88fa6849,False,,90
+e11,True,,99a716e,cdfa88fa6849,False,,60
+e11,True,,aeffb99,cdfa88fa6849,False,,30
+e11,True,,d076ef6,cdfa88fa6849,False,,30
+e12,True,,2436fc5,5423d04ea1d1,False,,150
+e12,True,,2436fc5,5423d04ea1d1,True,"M src/jpt/extensions.py
  M src/jpt/paper_ext.py",30
-e12,71a4389,5423d04ea1d1,False,,14
-e12,85dba01,5423d04ea1d1,True,"M configs/experiment.yaml
+e12,True,,71a4389,5423d04ea1d1,False,,14
+e12,True,,85dba01,5423d04ea1d1,True,"M configs/experiment.yaml
  M harness/src/config.rs
  M harness/src/grid.rs
  M src/jpt/analyze.py
@@ -17,7 +17,7 @@ e12,85dba01,5423d04ea1d1,True,"M configs/experiment.yaml
 ?? configs/e12_modelsize.yaml
 ?? configs/e13_framework.yaml
 ?? src/jpt/hf_server.py",166
-e13,85dba01,5423d04ea1d1,True,"M configs/experiment.yaml
+e13,False,bf16,85dba01,5423d04ea1d1,True,"M configs/experiment.yaml
  M harness/src/config.rs
  M harness/src/grid.rs
  M src/jpt/analyze.py
@@ -27,12 +27,18 @@ e13,85dba01,5423d04ea1d1,True,"M configs/experiment.yaml
 ?? configs/e12_modelsize.yaml
 ?? configs/e13_framework.yaml
 ?? src/jpt/hf_server.py",29
-e13,98c6f7d,5423d04ea1d1,False,,70
-e7,0207fd8,cdfa88fa6849,True,M src/jpt/extensions.py,234
-e7,5af1ed8,cdfa88fa6849,False,,246
-e7,67a837d,cdfa88fa6849,False,,126
-e7,a3f2364,cdfa88fa6849,False,,348
-e8,0364773,cdfa88fa6849,False,,96
-e8,a3f2364,cdfa88fa6849,False,,99
-e9,5af1ed8,cdfa88fa6849,False,,36
-e9,a3f2364,cdfa88fa6849,False,,108
+e13,False,bf16,98c6f7d,5423d04ea1d1,False,,70
+e13,False,bf16-llamacpp,53bb5bf,5423d04ea1d1,False,,14
+e13,True,,11a3ec1,5423d04ea1d1,False,,180
+e13,True,,2b4464d,5423d04ea1d1,False,,54
+e13,True,,40a8661,5423d04ea1d1,False,,180
+e13,True,,53bb5bf,5423d04ea1d1,False,,9
+e13,True,,53bb5bf,5423d04ea1d1,True,M src/jpt/paper_ext.py,9
+e7,True,,0207fd8,cdfa88fa6849,True,M src/jpt/extensions.py,234
+e7,True,,5af1ed8,cdfa88fa6849,False,,246
+e7,True,,67a837d,cdfa88fa6849,False,,126
+e7,True,,a3f2364,cdfa88fa6849,False,,348
+e8,True,,0364773,cdfa88fa6849,False,,96
+e8,True,,a3f2364,cdfa88fa6849,False,,99
+e9,True,,5af1ed8,cdfa88fa6849,False,,36
+e9,True,,a3f2364,cdfa88fa6849,False,,108

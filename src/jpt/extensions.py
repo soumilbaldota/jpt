@@ -329,7 +329,7 @@ def engines_table(runs: pd.DataFrame) -> pd.DataFrame:
     v = d[d.exp.isin(["e12", "grid"]) & (d.precision == "bf16") & d.gpu.isin(set(e13.gpu)) & d.model.isin(set(e13.model))]
     both = pd.concat([e13.assign(engine=e13.precision.map(ENGINE_OF)), v.assign(engine="vllm")])
     cols = [c for c in ["j_per_output_token", "j_per_input_token", "output_tok_per_s", "mean_power_w",
-                        "tpot_p50_s", "ttft_p50_s"] if c in both]
+                        "idle_power_w", "tpot_p50_s", "ttft_p50_s"] if c in both]
     k = ["gpu", "model", "engine", "phase", "batch"]
     g = both.groupby(k)
     out = (g[cols].mean().join(g["j_per_output_token"].std().rename("j_per_output_token_std"))
@@ -551,23 +551,23 @@ def plot_slo(grid: pd.DataFrame, path: Path):
     plt.close(fig)
 
 
-def plot_vs_batch_pairs(t: pd.DataFrame, path: Path, series: list[tuple[str, str, str, str]], title: str):
-    """J/token vs batch for a few (label, colour key, linestyle, query) series in one panel per GPU."""
+def plot_vs_batch_pairs(t: pd.DataFrame, path: Path, series: list[tuple], title: str):
+    """J/token vs batch for a few (label, colour key, linestyle, query[, marker]) series in one panel per GPU."""
     if t.empty:
         return
     plt, mt = _mpl()
     gpus = _gpu_order({g.split("x")[0] for g in t.gpu})
-    fig, axes = plt.subplots(1, len(gpus), figsize=(3.6 * len(gpus), 2.9), sharey=True, squeeze=False,
+    fig, axes = plt.subplots(1, len(gpus), figsize=(max(4.2, 3.6 * len(gpus)), 2.9), sharey=True, squeeze=False,
                              facecolor="#fcfcfb")
     for j, gpu in enumerate(gpus):
         ax = axes[0][j]
         _style(ax)
-        for label, prec, ls, q in series:
+        for label, prec, ls, q, *mk in series:
             sub = t[(t.gpu.str.split("x").str[0] == gpu)].query(q).sort_values("batch")
             if sub.empty:
                 continue
-            ax.plot(sub.batch, sub.j, color=PREC_COLORS.get(prec, INK2), ls=ls, lw=2, marker=PREC_MARKERS.get(prec, "o"),
-                    ms=5, mec="#fcfcfb", mew=1, label=label)
+            ax.plot(sub.batch, sub.j, color=PREC_COLORS.get(prec, INK2), ls=ls, lw=2,
+                    marker=mk[0] if mk else PREC_MARKERS.get(prec, "o"), ms=5, mec="#fcfcfb", mew=1, label=label)
         _log_axes(ax, mt, [1, 4, 16, 28, 64])
         ax.set_xlabel("concurrent requests (batch)", fontsize=8, color=INK2)
         ax.set_title(f"{title} · {GPU_LABEL.get(gpu, gpu)}", fontsize=9, color=INK)
@@ -578,8 +578,10 @@ def plot_vs_batch_pairs(t: pd.DataFrame, path: Path, series: list[tuple[str, str
             if ll not in lab:
                 h.append(hh)
                 lab.append(ll)
-    fig.legend(h, lab, loc="upper center", ncol=min(3, len(lab)), frameon=False, fontsize=7.5)
-    fig.tight_layout(rect=(0, 0, 1, 0.82))
+    ncol = min(2 if len(gpus) == 1 else 3, len(lab))   # one panel: two legend columns fit its width
+    rows = -(-len(lab) // ncol)
+    fig.legend(h, lab, loc="upper center", ncol=ncol, frameon=False, fontsize=7.5)
+    fig.tight_layout(rect=(0, 0, 1, 1 - 0.075 * rows - 0.03))
     fig.savefig(path, dpi=200)
     plt.close(fig)
 
@@ -651,21 +653,22 @@ def plot_modelsize(ms: pd.DataFrame, path: Path):
 
 
 def plot_engines(en: pd.DataFrame, path: Path):
-    """E13: decode J/token vs batch, one panel per (model, GPU), one line per serving engine."""
+    """E13: decode J/token vs batch, one panel per (GPU, model) (rows = GPUs, columns = models; drawn as a
+    page-wide figure), one line per serving engine."""
     d = en[en.phase == "decode"] if not en.empty else en
     if d.empty:
         return
     import matplotlib.pyplot as plt
-    from matplotlib.ticker import FixedLocator, FuncFormatter, NullFormatter
+    from matplotlib.ticker import FixedLocator, FuncFormatter, LogLocator, NullFormatter
     gpus = [g for g in GPU_LABEL if g in set(d.gpu)]
     models = [m for m in MODEL_PARAMS_B if m in set(d.model)]
     colors = {"vllm": "#2a6fdb", "sglang": "#e07b00", "llamacpp": "#1b9e77", "sglang-cg64": "#e07b00",
               "llamacpp-gpusampling": "#1b9e77"}
     marks = {"vllm": "o", "sglang": "s", "llamacpp": "^", "sglang-cg64": "D", "llamacpp-gpusampling": "v"}
-    fig, axes = plt.subplots(len(models), len(gpus), figsize=(3.6 * len(gpus) + 0.6, 2.7 * len(models)),
+    fig, axes = plt.subplots(len(gpus), len(models), figsize=(3.5 * len(models) + 0.4, 2.7 * len(gpus)),
                              squeeze=False, sharex=True, constrained_layout=True)
-    for i, m in enumerate(models):
-        for j, gk in enumerate(gpus):
+    for i, gk in enumerate(gpus):
+        for j, m in enumerate(models):
             ax = axes[i][j]
             _style(ax)
             for e in ENGINE_LABEL:
@@ -685,10 +688,13 @@ def plot_engines(en: pd.DataFrame, path: Path):
             ax.xaxis.set_major_locator(FixedLocator([1, 4, 16, 28, 64]))
             ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
             ax.xaxis.set_minor_formatter(NullFormatter())
+            ax.yaxis.set_major_locator(LogLocator(base=10, subs=(1.0, 2.0, 5.0)))   # 0.02, 0.05, 0.1, 0.2, ...
+            ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+            ax.yaxis.set_minor_formatter(NullFormatter())
             ax.set_title(f"{MODEL_LABEL.get(m, m)} · {GPU_LABEL.get(gk, gk)}", fontsize=9)
             if j == 0:
                 ax.set_ylabel("J per output token")
-            if i == len(models) - 1:
+            if i == len(gpus) - 1:
                 ax.set_xlabel("concurrent requests (batch)")
             ax.grid(True, which="both", linestyle=":", alpha=0.4)
     seen = {}   # legend from every panel (the ablation marker is not in all of them), in engine order
@@ -758,7 +764,8 @@ def run(all_runs: pd.DataFrame, results: Path, out: Path, metric: str = "j_per_o
         tpl = pd.concat([tp.assign(j=tp.j_tp2, tp=2), tp.assign(j=tp.j_tp1, tp=1)])
         plot_vs_batch_pairs(tpl, f / "e10_tp.png", [
             (f"{MODEL_LABEL[m]} · {k} GPU{'s' if k > 1 else ''}", "bf16", "-" if k == 1 else "--",
-             f"model == '{m}' and tp == {k}") for m in ["llama-3-8b", "granite-3.3-8b"] for k in (1, 2)], "BF16")
+             f"model == '{m}' and tp == {k}", mk) for m, mk in [("llama-3-8b", "o"), ("granite-3.3-8b", "s")]
+            for k in (1, 2)], "BF16")
     if not moe.empty:
         # dense line from the main grid at all its batches (the MoE may stop below 64: KV capacity)
         cells = {(g.split("x")[0], p) for g, p in zip(moe.gpu, moe.precision)}

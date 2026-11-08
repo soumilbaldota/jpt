@@ -1,13 +1,14 @@
 \subsection{Serving engine (E13)}
 \label{sec:framework}
 
-\begin{figure}[t]\centering
-\IfFileExists{figures/e13_engines.png}{\includegraphics[width=\linewidth]{figures/e13_engines.png}}{}
+\begin{figure*}[t]\centering
+\IfFileExists{figures/e13_engines.png}{\includegraphics[width=0.92\textwidth]{figures/e13_engines.png}}{}
 \caption{Decode energy per output token vs.\ batch for three serving engines (BF16, the same weights and
-workload) on the RTX A6000 and the L40S. Open diamonds: SGLang with decode CUDA graphs captured up to batch~64
-(its default on these cards stops at 32).}
+workload) on the RTX A6000 (top) and the L40S (bottom); the vLLM and SGLang lines overlap up to batch~28. Open diamonds: SGLang with decode CUDA graphs captured up to batch~64
+(its default on these cards stops at 32). Open triangles, dashed: llama.cpp with sampling on the GPU instead of the
+CPU (batches 1, 16 and 64).}
 \label{fig:engines}
-\end{figure}
+\end{figure*}
 
 Every result so far comes from vLLM. E13 serves the main-grid workload with two other engines, SGLang and
 llama.cpp, on three model sizes and two GPUs (Fig.~\ref{fig:engines}, Table~\ref{tab:engines}).
@@ -38,6 +39,57 @@ model), to \EngineSglangGraphsOverVllmMin--\EngineSglangGraphsOverVllmMax$\times
 With its defaults, SGLang's batch gain from 1 to 64 is \EngineSglangBatchGainMin--\EngineSglangBatchGainMax$\times$
 (vLLM \EngineVllmBatchGainMin--\EngineVllmBatchGainMax$\times$).
 
-% llama.cpp paragraph: written when the bf16-llamacpp-fullbatch groups are complete (CLAUDE.md CP17).
+\paragraph{llama.cpp.}
+At batch~1, llama.cpp's decode \Jt{} is close to vLLM's: \EngineLlamacppEightbOverVllmBOneMin--\EngineLlamacppEightbOverVllmBOneMax$\times$
+for Llama-3-8B and \EngineLlamacppSmallOverVllmBOneMin--\EngineLlamacppSmallOverVllmBOneMax$\times$ for the two
+Qwen2.5 models. The gap opens as the batch grows. llama.cpp's batch gain from 1 to 64 is
+\EngineLlamacppBatchGainMin--\EngineLlamacppBatchGainMax$\times$ (vLLM \EngineVllmBatchGainMin--\EngineVllmBatchGainMax$\times$),
+and at batch~64 it uses \EngineLlamacppSmallOverVllmBSixFourMin--\EngineLlamacppSmallOverVllmBSixFourMax$\times$
+vLLM's energy per token on the Qwen2.5 models and
+\EngineLlamacppEightbOverVllmBSixFourMin--\EngineLlamacppEightbOverVllmBSixFourMax$\times$ on Llama-3-8B.
+On the small models the GPU waits. At batch~64 llama.cpp drew
+\EngineLlamacppSmallPowerBSixFourMin--\EngineLlamacppSmallPowerBSixFourMax\,W, nearer the
+\EngineLlamacppSmallIdlePowerBSixFourMin--\EngineLlamacppSmallIdlePowerBSixFourMax\,W the same boards drew idle
+before each run than vLLM's \EngineVllmSmallPowerBSixFourMin--\EngineVllmSmallPowerBSixFourMax\,W, and generated
+\EngineLlamacppSmallTokPerSBSixFourMin--\EngineLlamacppSmallTokPerSBSixFourMax{} tokens/s (vLLM
+\EngineVllmSmallTokPerSBSixFourMin--\EngineVllmSmallTokPerSBSixFourMax). Its batch-64 throughput barely depends
+on model size (Llama-3-8B: \EngineLlamacppEightbTokPerSBSixFourMin--\EngineLlamacppEightbTokPerSBSixFourMax{}
+tokens/s), so for the small models the limit is outside the GPU. One host-side cost is sampling: by default
+llama.cpp copies each request's logits to the host and picks the next token there, request by request, over the
+whole vocabulary (151{,}936 tokens for Qwen2.5, 128{,}256 for Llama-3). With its experimental GPU sampling instead
+(Fig.~\ref{fig:engines}, open triangles), the Qwen2.5 models' \Jt{} fell by
+\EngineLlamacppGpuSamplingSmallGainBSixFourMin--\EngineLlamacppGpuSamplingSmallGainBSixFourMax$\times$ at batch~64
+and \EngineLlamacppGpuSamplingSmallGainBOneSixMin--\EngineLlamacppGpuSamplingSmallGainBOneSixMax$\times$ at
+batch~16 (most for the smallest model; at batch~1,
+\EngineLlamacppGpuSamplingSmallGainBOneMin--\EngineLlamacppGpuSamplingSmallGainBOneMax$\times$), to
+\EngineLlamacppGpuSamplingSmallOverVllmBSixFourMin--\EngineLlamacppGpuSamplingSmallOverVllmBSixFourMax$\times$ of
+vLLM's at batch~64. Sampling is thus a large part of the gap on the small models, but not all of it.
+On Llama-3-8B the gap is widest at batch~16 and~28: llama.cpp drew
+\EngineLlamacppEightbMidPowerRatioMin--\EngineLlamacppEightbMidPowerRatioMax$\times$ vLLM's power but produced
+only \EngineLlamacppEightbMidTokRatioMin--\EngineLlamacppEightbMidTokRatioMax$\times$ its tokens/s (median time
+per output token \EngineLlamacppEightbMidTpotMsMin--\EngineLlamacppEightbMidTpotMsMax\,ms against
+\EngineVllmEightbMidTpotMsMin--\EngineVllmEightbMidTpotMsMax\,ms), so it used
+\EngineLlamacppEightbMidOverVllmMin--\EngineLlamacppEightbMidOverVllmMax$\times$ vLLM's energy per token. GPU
+sampling cut its batch-16 \Jt{} by \EngineLlamacppGpuSamplingEightbGainBOneSixMin--\EngineLlamacppGpuSamplingEightbGainBOneSixMax$\times$,
+so this gap too is partly host-side time, even though the board drew close to vLLM's power; at batch~64 the
+gain was at most \EngineLlamacppGpuSamplingEightbGainBSixFourMax$\times$, leaving llama.cpp at
+\EngineLlamacppGpuSamplingEightbOverVllmBSixFourMin--\EngineLlamacppGpuSamplingEightbOverVllmBSixFourMax$\times$ of
+vLLM's. With GPU sampling, llama.cpp's batch gain from 1 to 64 is
+\EngineLlamacppGpuSamplingBatchGainMin--\EngineLlamacppGpuSamplingBatchGainMax$\times$ across all six cells.
+In prefill llama.cpp drew
+\EnginePrefillLlamacppPowerRatioMin--\EnginePrefillLlamacppPowerRatioMax$\times$ vLLM's power and used \EnginePrefillLlamacppOverVllmBOneMin--\EnginePrefillLlamacppOverVllmBOneMax$\times$ vLLM's energy
+per prompt token at batch~1 and \EnginePrefillLlamacppOverVllmFromFourMin--\EnginePrefillLlamacppOverVllmFromFourMax$\times$
+from batch~4, most for the smallest model.
+
+\paragraph{What carries over.}
+Batching lowered energy per token in all three engines, but by how much depends on whether the engine keeps the
+GPU busy as the batch grows. For Llama-3-8B, the main-grid model, the batch gain from 1 to 64 is
+\EngineEightbBatchGainMin--\EngineEightbBatchGainMax$\times$ across the three engines and both GPUs. For the
+Qwen2.5 models it is \EngineLlamacppSmallBatchGainMin--\EngineLlamacppSmallBatchGainMax$\times$ with llama.cpp,
+against \EngineVllmSmallBatchGainMin--\EngineVllmSmallBatchGainMax$\times$ with vLLM. The batch factor of
+Section~\ref{sec:q1} therefore assumes an engine that keeps the GPU fed, as vLLM does on every model here and
+SGLang does once its CUDA graphs cover the batch; an engine that leaves the GPU waiting at high batch, as
+llama.cpp does with small models, loses much of it, and moving one host-side step (sampling) to the GPU recovers
+part of it.
 
 \IfFileExists{tables/engines.tex}{\input{tables/engines}}{}

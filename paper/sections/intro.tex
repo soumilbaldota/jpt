@@ -18,7 +18,7 @@ reported savings are therefore hard to attribute to a single source.
 We measure GPU energy per output token for two 8B models (Granite-3.3-8B-Instruct and
 Llama-3-8B) on vLLM~\cite{kwon2023vllm}. We change one lever at a time across a full grid of
 GPU type, precision (BF16, FP8, INT4 weights) and batch size (1--64), with the same
-1{,}024-token prompts and outputs everywhere. To establish generality beyond 8B models\ifdefined\ReadyFramework{} and vLLM\fi,
+1{,}024-token prompts and outputs everywhere. To test how far the results carry beyond 8B models\ifdefined\ReadyFramework{} and vLLM\fi,
 we extend measurements to dense model sizes from 0.5B to 8B parameters (E12)\ifdefined\ReadyFramework{} and serve
 the same workload with two other engines, SGLang and llama.cpp (E13)\fi. We ask:
 \textbf{Q1:} roughly how much does \Jt{} change with GPU type, precision and batch size,
@@ -33,5 +33,5 @@ and a 100\,ms power trace); (ii)~a factor-by-factor decomposition of \Jt{} with 
 and an exact Shapley split; (iii)~a published-figure table that lists each figure's
 boundary and setup next to our closest run, without "correcting" the differences;\ifdefined\ReadyFramework\else{} and\fi{}
 (iv)~an empirical sweep showing how quantization efficiency and batch amortization scale
-across dense model sizes (0.5B to 8B, plus a 30.5B MoE)\ifdefined\ReadyFramework; and (v)~cross-framework benchmarks showing that our
-energy scaling laws are invariant physical properties rather than runtime artifacts\fi.
+across dense model sizes (0.5B to 8B, plus a 30.5B MoE)\ifdefined\ReadyFramework; and (v)~a comparison of three serving engines showing that
+the batch gain carries over between engines when the engine keeps the GPU busy, and shrinks when it does not\fi.

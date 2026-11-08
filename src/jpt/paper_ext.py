@@ -414,6 +414,18 @@ def framework(ext: Path, M: dict, macro_name, fmt, table, paper: Path):
     an engine's (gpu, model) contributes when its decode batch-1 and batch-64 cells and the matching vLLM cells
     exist with 3 valid repetitions each."""
     from .extensions import MODEL_LABEL
+    fmt0 = fmt
+
+    def fmt(x, digits=3):   # three significant figures with trailing zeros (15.0, 0.0200) in this section
+        if digits == 3 and isinstance(x, (float, np.floating)) and np.isfinite(x) and (10 <= abs(x) < 100 or 0 < abs(x) < 0.1):
+            return f"{x:#.3g}"
+        return fmt0(x, digits)
+
+    def rng(name, v):        # \<name>Min, \<name>Max over the finite values
+        v = [x for x in v if np.isfinite(x)]
+        if v:
+            M[f"{name}Min"], M[f"{name}Max"] = fmt(min(v), 3), fmt(max(v), 3)
+
     en = _read(ext / "e13_engines.csv")
     if en.empty:
         return
@@ -466,6 +478,39 @@ def framework(ext: Path, M: dict, macro_name, fmt, table, paper: Path):
                     M[f"EnginePrefill{ENGINE_MACRO[e]}OverVllm{tag}Min"] = fmt(sub.over_vllm.min(), 3)
                     M[f"EnginePrefill{ENGINE_MACRO[e]}OverVllm{tag}Max"] = fmt(sub.over_vllm.max(), 3)
     M["EngineGpus"] = " and ".join(GPU_LABEL.get(g, g) for g in GPU_LABEL if g in set(k.gpu))
+    # llama.cpp, decode: the two Qwen2.5 models ("Small") and Llama-3-8B ("Eightb") separately, against vLLM.
+    lc, vl = sel[sel.engine == "llamacpp"], sel[sel.engine == "vllm"]
+    small = lambda d: d[d.model.str.startswith("qwen2.5")]
+    eightb = lambda d: d[d.model == "llama-3-8b"]
+    if not lc.empty:
+        for tag, f in [("Small", small), ("Eightb", eightb)]:
+            l1, l64, v64 = f(lc[lc.batch == 1]), f(lc[lc.batch == 64]), f(vl[vl.batch == 64])
+            rng(f"EngineLlamacpp{tag}BatchGain", l64.batch_gain)
+            rng(f"EngineLlamacpp{tag}OverVllmBOne", l1.over_vllm)
+            rng(f"EngineLlamacpp{tag}OverVllmBSixFour", l64.over_vllm)
+            rng(f"EngineLlamacpp{tag}PowerBSixFour", l64.mean_power_w)
+            rng(f"EngineLlamacpp{tag}TokPerSBSixFour", l64.output_tok_per_s)
+            if "idle_power_w" in l64:
+                rng(f"EngineLlamacpp{tag}IdlePowerBSixFour", l64.idle_power_w)
+            rng(f"EngineVllm{tag}BatchGain", v64.batch_gain)
+            rng(f"EngineVllm{tag}PowerBSixFour", v64.mean_power_w)
+            rng(f"EngineVllm{tag}TokPerSBSixFour", v64.output_tok_per_s)
+        # Llama-3-8B at decode batch 16 and 28: J ratio, throughput ratio, llama.cpp power, median TPOT of both engines
+        mid = eightb(lc[lc.batch.isin([16, 28])]).merge(
+            eightb(vl[vl.batch.isin([16, 28])])[["gpu", "model", "batch", "output_tok_per_s", "tpot_p50_s", "mean_power_w"]],
+            on=["gpu", "model", "batch"], suffixes=("", "_v"))
+        rng("EngineLlamacppEightbMidPowerRatio", mid.mean_power_w / mid.mean_power_w_v)
+        rng("EngineLlamacppEightbMidOverVllm", mid.over_vllm)
+        rng("EngineLlamacppEightbMidTokRatio", mid.output_tok_per_s / mid.output_tok_per_s_v)
+        rng("EngineLlamacppEightbMidPower", mid.mean_power_w)
+        rng("EngineLlamacppEightbMidTpotMs", 1e3 * mid.tpot_p50_s)
+        rng("EngineVllmEightbMidTpotMs", 1e3 * mid.tpot_p50_s_v)
+        rng("EngineEightbBatchGain", eightb(sel[sel.batch == 64]).batch_gain)   # all three engines
+        # prefill: llama.cpp's board power / vLLM's in the same cell (all batches)
+        kl = k[k.engine == "llamacpp"][["gpu", "model"]]
+        pp = pre[pre.engine == "llamacpp"].merge(kl, on=["gpu", "model"]).merge(
+            pre[pre.engine == "vllm"][["gpu", "model", "batch", "mean_power_w"]], on=["gpu", "model", "batch"], suffixes=("", "_v"))
+        rng("EnginePrefillLlamacppPowerRatio", pp.mean_power_w / pp.mean_power_w_v)
     table(paper / "tables" / "engines.tex",
           ["GPU", "Model", "Engine", "b1 \\Jt{}", "b64 \\Jt{}", "b1/b64", "/vLLM b1", "/vLLM b64",
            "prefill b64 mJ/tok", "prefill /vLLM"],
@@ -516,6 +561,10 @@ def framework(ext: Path, M: dict, macro_name, fmt, table, paper: Path):
         M[f"{G}{Mm}LlamacppGpuSamplingTokPerS{B}"] = fmt(r.output_tok_per_s, 3)
         acc.setdefault(("Gain", B), []).append(d0.j / r.j)
         acc.setdefault(("OverVllm", B), []).append(r.over_vllm)
+        sz = "Small" if r.model.startswith("qwen2.5") else "Eightb" if r.model == "llama-3-8b" else None
+        if sz:   # the two Qwen2.5 models and Llama-3-8B separately
+            acc.setdefault((f"{sz}Gain", B), []).append(d0.j / r.j)
+            acc.setdefault((f"{sz}OverVllm", B), []).append(r.over_vllm)
         if r.batch == 64 and np.isfinite(r.batch_gain):
             M[f"{G}{Mm}LlamacppGpuSamplingBatchGain"] = fmt(r.batch_gain, 3)
             acc.setdefault(("BatchGain", ""), []).append(r.batch_gain)
