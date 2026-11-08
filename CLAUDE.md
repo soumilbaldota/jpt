@@ -539,3 +539,30 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
   trace/counter); failures in `results/logs/failures/e13__*`; (2) if an engine fails systematically, cancel its workers, fix,
   resubmit; (3) when the L40S groups are done: analyze, look at the figure, write results_e13.tex (or L40S only if the A6000
   is still queued); (4) A100 and Q2 verification as before.
+
+### 2026-11-08 04:00 — CP17: SGLang + ablation complete; llama.cpp prefill hang = scheduler starvation, fixed; workers queued
+* **SGLang complete** (6 groups x 30, A6000 + L40S x Qwen2.5-0.5B/1.5B/Llama-3-8B, 0 excluded). Decode J/token within
+  0.960-1.00x of vLLM up to batch 28; at batch 64 0.5B 1.35x (A6000) / 1.44x (L40S), 1.5B 1.17x / 1.02x, 8B 1.00x / 0.970x.
+  Cause: SGLang's default decode CUDA graphs stop at batch 32 on 35-60 GB cards. **Ablation complete**
+  (`configs/e13_sglang_graphs.yaml`, key `bf16-sglang-cg64`, decode b64, 3 reps, 6 cells; A6000 job 13833864 shows FAILED =
+  SIGPIPE after "worker done"): graphs to 64 -> 0.939-1.01x of vLLM, gain 1.01-1.42x. Prefill SGLang/vLLM 1.01-1.24 at b1,
+  0.944-1.05 from b4.
+* **llama.cpp prefill batch 64 never finished**, with both HTTP patches. Server log (quick tests 13835187 L40S, 13835188 A6000,
+  `cache/smoke_e13/quick64_*`): 61-63 slots stuck "processing" for the whole 20 min while slots 0-2 served ~52-68K requests.
+  `update_slots` fills the logical batch (-b, default 2048 = two 1,024-token prompts) in slot-index order, and freed low-index
+  slots are refilled first by the closed loop -> starvation. Not the HTTP patch (the earlier "2-3 in flight" diagnosis was this).
+  Fix: `engine_serve --llamacpp-batch-size N` -> `-b N`; new key **`bf16-llamacpp-fullbatch`** (-b 139264 = 64 x 2176 = KV size);
+  physical batch unchanged. The 14 `bf16-llamacpp` runs (two builds: b60bbb return-true patch; none from bacf850a) are kept, not
+  analysed (`extensions.ENGINE_OF`; provenance.csv `analysed=False`; macros `\NEngineRetiredLlamacpp`, `\NEngineRetiredHf` = 99 HF runs).
+* Build in use: llama-server sha256 bacf850a (Connection: close patch, no OpenSSL), commit 7b1518b. Decode b64 passes on both GPUs.
+* llama.cpp decode is host-bound at high batch (retired runs: 0.5B A6000 990 tok/s at b16, 1,100 at b64; quick test L40S b64 at
+  100 W vs 88 W idle). Diagnostic 13835508 (`cache/smoke_e13/diag_bs.*`): decode b64 with CPU (default) vs GPU
+  (`--backend-sampling`, experimental) sampling on one node. Use it only to explain, not as a result, unless rerun as an ablation.
+* Queued: quick tests 13835469 (L40S), 13835470 (A6000) for the new key (prefill + decode b64, 20 min cap); workers
+  13835471-73 (L40S), 13835474-76 (A6000), `-p short --qos=h012 --time=08:00:00 scripts/worker_e13.sbatch --precisions
+  bf16-llamacpp-fullbatch`. **If a quick test hangs in prefill, scancel the workers.**
+* Paper: method E13 paragraph rewritten (engines, mappings, both llama.cpp deviations, retired runs); results_e13.tex rewritten
+  for SGLang + ablation (llama.cpp paragraph still to write); "Framework" still in HOLD.
+* Next: (1) quick-test + diagnostic results; (2) when the 6 llama.cpp groups are complete: analyze, paper, write the llama.cpp
+  paragraph + abstract/intro/discussion clauses (inside `\ifdefined\ReadyFramework`; current clauses are the old HF claims and must
+  be rewritten), remove "Framework" from HOLD, build via srun pdflatex, render, README, commit.
