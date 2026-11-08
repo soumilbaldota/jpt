@@ -1,0 +1,14 @@
+diff --git a/tools/server/server-http.cpp b/tools/server/server-http.cpp
+index cf147c7..3f87821 100644
+--- a/tools/server/server-http.cpp
++++ b/tools/server/server-http.cpp
+@@ -638,6 +638,9 @@ static void process_handler_response(server_http_req_ptr && request, server_http
+         res.status = response->status;
+         // Tell Nginx to not buffer any streamed response
+         response->headers["X-Accel-Buffering"] = "no";
++        // jpt patch: the connection is closed after a streamed response (the chunked provider below returns
++        // false after sink.done()); say so, so that a pooling client does not reuse it.
++        response->headers["Connection"] = "close";
+         set_headers(res, response->headers);
+         const std::string content_type = response->content_type;
+         // convert to shared_ptr as both chunked_content_provider() and on_complete() need to use it

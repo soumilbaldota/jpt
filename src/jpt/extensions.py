@@ -303,7 +303,9 @@ def modelsize_table(s: pd.DataFrame, grid: pd.DataFrame) -> pd.DataFrame:
 
 # E13 precision key -> engine. "sglang-cg64" is the ablation (configs/e13_sglang_graphs.yaml): SGLang with
 # decode CUDA graphs captured up to batch 64 (its default on 48 GB cards stops at 32); decode batch 64 only.
-ENGINE_OF = {"bf16-sglang": "sglang", "bf16-llamacpp": "llamacpp", "bf16-sglang-cg64": "sglang-cg64"}
+# llama.cpp is "bf16-llamacpp-fullbatch" (logical batch = KV size). The retired "bf16-llamacpp" runs (default
+# logical batch, which starves requests in prefill batch 64; configs/e13_engines.yaml) are not used.
+ENGINE_OF = {"bf16-sglang": "sglang", "bf16-llamacpp-fullbatch": "llamacpp", "bf16-sglang-cg64": "sglang-cg64"}
 ENGINE_LABEL = {"vllm": "vLLM", "sglang": "SGLang", "llamacpp": "llama.cpp",
                 "sglang-cg64": "SGLang, decode graphs to 64"}
 
@@ -312,7 +314,8 @@ def engines_table(runs: pd.DataFrame) -> pd.DataFrame:
     """E13: the main-grid workload served by vLLM, SGLang and llama.cpp (BF16, same weights, same GPU type).
 
     SGLang and llama.cpp are E13 runs (engine in the precision key). The vLLM cells are the E12 runs (Qwen2.5)
-    and the main grid (Llama-3-8B) on the E13 GPUs. The HF-backend E13 runs (precision "bf16") are not used.
+    and the main grid (Llama-3-8B) on the E13 GPUs. The HF-backend E13 runs (precision "bf16") and the retired
+    llama.cpp runs ("bf16-llamacpp") are not used.
     `j` is J per output token (decode) or J per prompt token (prefill); `over_vllm` is j / vLLM's j in the same
     (gpu, model, phase, batch) cell; `batch_gain` is the engine's batch-1 j / j.
     """

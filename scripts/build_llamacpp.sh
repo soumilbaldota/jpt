@@ -16,10 +16,15 @@
 # to 1 h and the per-connection limit removed (compile-time defaults of cpp-httplib; not inference settings).
 #
 # Streamed responses: llama-server's stream handler returns false after sink.done(), so cpp-httplib treats
-# every finished stream as cancelled and closes the connection after writing the last chunk. The client has
-# by then put the connection back in its pool; reusing it races with the close (smoke test 13831927: decode
-# batch 64 passed, prefill batch 64 lost a request with "error sending request"). envs/llamacpp-stream-keepalive.patch
-# makes the handler report success, so the connection stays open (HTTP layer only; inference unchanged).
+# every finished stream as cancelled and closes the connection after writing the last chunk, without saying so.
+# The client has by then put the connection back in its pool; reusing it races with the close (smoke test
+# 13831927: decode batch 64 passed, prefill batch 64 lost a request with "error sending request").
+# envs/llamacpp-stream-connection-close.patch adds "Connection: close" to streamed responses, so the client does
+# not pool the connection (one connection per request, as before; HTTP layer only, inference unchanged).
+# (A first patch, envs/llamacpp-stream-keepalive.patch, kept the connection open instead (handler returns true);
+# llama-server sha256 b60bbb..., used by smoke 13833859, workers 13832439 and groups 13833860-62 on 7 Nov. With it,
+# prefill batch 64 never ended; that was later traced to llama.cpp's scheduler, not to the patch: the same hang
+# occurs with this build (quick tests 13835187-88), and the fix is the logical batch in scripts/engine_serve.)
 #
 # No OpenSSL (-DLLAMA_OPENSSL=OFF): the server needs no HTTPS, and a build linked against the build node's
 # OpenSSL 3.5 does not start on nodes with an older one (L40S ins063: "OPENSSL_3.3.0 not found").
@@ -38,7 +43,7 @@ DIR="$JPT_ROOT/.tools/llama.cpp-$TAG"
 [ -d "$DIR/.git" ] || git clone --depth 1 --branch "$TAG" https://github.com/ggml-org/llama.cpp "$DIR"
 B="$DIR/build-static"
 rm -rf "$B"
-PATCH="$JPT_ROOT/envs/llamacpp-stream-keepalive.patch"
+PATCH="$JPT_ROOT/envs/llamacpp-stream-connection-close.patch"
 git -C "$DIR" checkout -- tools/server/server-http.cpp
 git -C "$DIR" apply "$PATCH"
 HTTP_FLAGS="-DCPPHTTPLIB_KEEPALIVE_TIMEOUT_SECOND=3600 -DCPPHTTPLIB_KEEPALIVE_MAX_COUNT=0"
