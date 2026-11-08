@@ -12,7 +12,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 [ "${1:-}" = serve ] && [ $# -ge 2 ] || { echo "usage: engine_serve serve <model_path> [vLLM-style args]" >&2; exit 2; }
 MODEL=$2; shift 2
-HOST=127.0.0.1 PORT="" NAME="" LEN="" SEQS="" TOKENS="" UTIL="" ENGINE="" DTYPE="" SEED=0 NOPREFIX=0 SGL_CG_MAX=""
+HOST=127.0.0.1 PORT="" NAME="" LEN="" SEQS="" TOKENS="" UTIL="" ENGINE="" DTYPE="" SEED=0 NOPREFIX=0 SGL_CG_MAX="" LCPP_BATCH=""
 while [ $# -gt 0 ]; do
   case $1 in
     --host) HOST=$2; shift 2 ;;
@@ -29,6 +29,8 @@ while [ $# -gt 0 ]; do
     # E13 ablation (configs/e13_sglang_graphs.yaml): SGLang's largest decode CUDA-graph batch. Its default
     # depends on GPU memory: 32 on 35-60 GB cards such as the A6000 and L40S (sglang/srt/arg_groups/memory_hook.py).
     --sglang-cuda-graph-max-bs) SGL_CG_MAX=$2; shift 2 ;;
+    # llama.cpp's logical batch (-b, default 2048 tokens): see the llamacpp case below.
+    --llamacpp-batch-size) LCPP_BATCH=$2; shift 2 ;;
     *) echo "engine_serve: unsupported argument '$1'" >&2; exit 2 ;;
   esac
 done
@@ -47,6 +49,7 @@ case $ENGINE in
           --chunked-prefill-size "$TOKENS" --max-prefill-tokens "$TOKENS"
           --mem-fraction-static "$UTIL" --dtype bfloat16 --random-seed "$SEED" --enable-metrics)
     [ "$NOPREFIX" = 1 ] && args+=(--disable-radix-cache)
+    [ -z "$LCPP_BATCH" ] || { echo "engine_serve: --llamacpp-batch-size is for --engine llamacpp" >&2; exit 2; }
     [ -n "$SGL_CG_MAX" ] && args+=(--cuda-graph-max-bs-decode "$SGL_CG_MAX")
     echo "# engine_serve: exec $PY -m sglang.launch_server ${args[*]}"
     exec "$PY" -m sglang.launch_server "${args[@]}" ;;
@@ -56,17 +59,27 @@ case $ENGINE in
     # GGUF converted from the same safetensors (scripts/convert_gguf.sh; SHA-256 in models/MANIFEST_gguf.json).
     GGUF="$ROOT/cache/gguf/$(basename "$MODEL")-bf16.gguf"
     [ -f "$GGUF" ] || { echo "engine_serve: missing $GGUF (run scripts/convert_gguf.sh)" >&2; exit 2; }
-    echo "# engine_serve: llama.cpp $(grep -E '^(tag|commit|cuda)=' "$ROOT/envs/llamacpp.lock.txt" | tr '\n' ' ')"
+    echo "# engine_serve: llama.cpp $(grep -E '^(tag|commit|cuda|patch)=' "$ROOT/envs/llamacpp.lock.txt" | tr '\n' ' ')"
+    echo "# engine_serve: llama-server sha256=$(sha256sum "$(readlink -f "$BIN")" | cut -c1-64)"
     # CUDA 12.9 runtime + cuBLAS from the serve venv's NVIDIA wheels (scripts/build_llamacpp.sh).
     NV="$ROOT/.venv/lib/python3.12/site-packages/nvidia"
     export LD_LIBRARY_PATH="$NV/cuda_runtime/lib:$NV/cublas/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     # -np slots of LEN tokens each (-c is the total; with an explicit -np the KV cache is per slot, not unified);
     # all layers on the GPU; GPU memory is allocated as needed (no fraction setting); --fit off: never resize
-    # settings silently (fail instead); the prefill token budget stays at llama.cpp's default batch sizes.
+    # settings silently (fail instead); vLLM's prefill token budget has no llama.cpp equivalent (the logical
+    # batch -b is set only by --llamacpp-batch-size, below; the physical batch stays at its default).
     args=(-m "$GGUF" --host "$HOST" --port "$PORT" --alias "$NAME" -c "$((SEQS * LEN))" -np "$SEQS"
           -ngl 999 --fit off --seed "$SEED" --metrics -t "$THREADS")
     # no prompt cache: neither per slot (--no-cache-prompt) nor in host RAM (--cache-ram 0)
     [ "$NOPREFIX" = 1 ] && args+=(--no-cache-prompt --cache-ram 0)
+    # Logical batch (-b): the most prompt tokens one scheduler step takes. llama-server fills it from its slots
+    # in slot-index order (update_slots), not in arrival order, and a finished request's slot is the free one the
+    # next request gets. With the default 2048 (two 1,024-token prompts) and a closed loop that refills slots as
+    # fast as prompts finish, the low-index slots are refilled and taken first, every step: in prefill batch 64,
+    # slots 0-2 served ~68,000 requests in 20 min while 61 requests waited the whole time (quick test 13835187,
+    # L40S; same on the A6000, 13835188), so the run never ended. With -b at least the KV size, every waiting
+    # prompt joins the next step. The physical batch (-ub, the tokens per forward pass) stays at its default.
+    [ -n "$LCPP_BATCH" ] && args+=(-b "$LCPP_BATCH")
     echo "# engine_serve: exec $BIN ${args[*]}"
     exec "$BIN" "${args[@]}" ;;
   *) echo "engine_serve: unknown --engine '$ENGINE' (sglang|llamacpp)" >&2; exit 2 ;;

@@ -18,14 +18,24 @@ precisions:
     weight_bits: 16
     kv_bits: 16
     vllm_args: ["--engine", "sglang", "--dtype", "bfloat16"]
+  # Retired 2026-11-08: llama.cpp with its default logical batch (2048 tokens) never finishes prefill batch 64
+  # (it schedules prompts in slot order, so a closed loop starves most slots; scripts/engine_serve). Its 14 runs
+  # (two llama-server builds, CLAUDE.md CP17) stay in results/raw and are not analysed.
   bf16-llamacpp:
     checkpoint: base
     weight_bits: 16
     kv_bits: 16
     vllm_args: ["--engine", "llamacpp", "--dtype", "bfloat16"]
+  # llama.cpp with the logical batch = the KV size (max_num_seqs x max_model_len = 64 x 2176), so every waiting
+  # prompt joins the next scheduler step. The physical batch (tokens per forward pass) stays at its default.
+  bf16-llamacpp-fullbatch:
+    checkpoint: base
+    weight_bits: 16
+    kv_bits: 16
+    vllm_args: ["--engine", "llamacpp", "--dtype", "bfloat16", "--llamacpp-batch-size", "139264"]
 
 grid:
   models: [qwen2.5-0.5b, qwen2.5-1.5b, llama-3-8b]
-  precisions: [bf16-sglang, bf16-llamacpp]
+  precisions: [bf16-sglang, bf16-llamacpp-fullbatch]
   batches: [1, 4, 16, 28, 64]
   phases: [decode, prefill]

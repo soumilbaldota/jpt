@@ -463,3 +463,29 @@ def framework(ext: Path, M: dict, macro_name, fmt, table, paper: Path):
           "repetitions), batch gain (b1/b64), and the ratio to vLLM in the same cell; last two columns: prefill-only "
           "energy per prompt token at batch 64 and its ratio to vLLM. vLLM cells: E12 (Qwen2.5) and the main grid (Llama-3-8B).",
           "tab:engines", wide=True)
+    # SGLang below batch 64 (its default decode CUDA graphs reach batch 32 on these cards), and the ablation
+    # with graphs to 64 (engine "sglang-cg64", decode batch 64 only).
+    sg = sel[(sel.engine == "sglang") & (sel.batch <= 28)].over_vllm
+    if not sg.empty:
+        M["EngineSglangUpToTwentyEightOverVllmMin"] = fmt(sg.min(), 3)
+        M["EngineSglangUpToTwentyEightOverVllmMax"] = fmt(sg.max(), 3)
+    cg = dec[(dec.engine == "sglang-cg64") & (dec.batch == 64) & (dec.n_reps >= 3)]
+    rat, gain = [], []
+    for r in cg.itertuples():
+        G, Mm = macro_name("Engine", r.gpu), macro_name("", r.model)
+        d0 = cell(dec, r.gpu, r.model, "sglang", 64)
+        v0 = cell(dec, r.gpu, r.model, "vllm", 64)
+        if not len(d0) or not len(v0):
+            continue
+        d0, v0 = d0.iloc[0], v0.iloc[0]
+        M[f"{G}{Mm}SglangGraphsOverVllm"] = fmt(r.over_vllm, 3)
+        M[f"{G}{Mm}SglangGraphsGain"] = fmt(d0.j / r.j, 3)          # default / graphs-to-64
+        for tag, row in [("Sglang", d0), ("SglangGraphs", r), ("Vllm", v0)]:
+            M[f"{G}{Mm}{tag}PowerBSixFour"] = fmt(row.mean_power_w, 3)
+            M[f"{G}{Mm}{tag}TokPerSBSixFour"] = fmt(row.output_tok_per_s, 3)
+        rat.append(r.over_vllm)
+        gain.append(d0.j / r.j)
+    if rat:
+        M["EngineSglangGraphsOverVllmMin"], M["EngineSglangGraphsOverVllmMax"] = fmt(min(rat), 3), fmt(max(rat), 3)
+        M["EngineSglangGraphsGainMin"], M["EngineSglangGraphsGainMax"] = fmt(min(gain), 3), fmt(max(gain), 3)
+        M["EngineSglangGraphsGpus"] = " and ".join(GPU_LABEL.get(g, g) for g in GPU_LABEL if g in set(cg.gpu))
