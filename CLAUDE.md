@@ -566,3 +566,25 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
 * Next: (1) quick-test + diagnostic results; (2) when the 6 llama.cpp groups are complete: analyze, paper, write the llama.cpp
   paragraph + abstract/intro/discussion clauses (inside `\ifdefined\ReadyFramework`; current clauses are the old HF claims and must
   be rewritten), remove "Framework" from HOLD, build via srun pdflatex, render, README, commit.
+
+### 2026-11-08 10:15 — CP18: E13 COMPLETE (vLLM vs SGLang vs llama.cpp + two ablations); E13 in the paper
+* All E13 groups complete, 0 excluded (`jpt status --config configs/e13_engines.yaml` / `e13_sglang_graphs.yaml` /
+  `e13_llamacpp_sampling.yaml`): SGLang 180, llama.cpp (`bf16-llamacpp-fullbatch`) 180, SGLang graphs-to-64 18, llama.cpp
+  GPU sampling (`bf16-llamacpp-gpusampling`, decode b1/16/64) 54 = 432 analysed runs. Retired, kept, not analysed: 99 HF + 14
+  `bf16-llamacpp`. Quick tests 13835469/70 passed (prefill b64 ends with -b = KV size). Workers 13835471-76 (llama.cpp) and
+  13835689/90 (ablation) all "worker done"; Slurm FAILED 0:13 = SIGPIPE. One harness binary 5423d04ea1d1; llama-server bacf850a.
+* llama.cpp results (decode, vs vLLM same cell): b1 0.939-0.987x (8B), 1.05-1.39x (Qwen2.5); b64 1.21-1.32x (8B), 1.97-7.86x
+  (Qwen2.5); batch gain 4.19-20.8x (vLLM 23.1-28.3x). Qwen2.5 b64: 95-114 W (idle 69-92 W; vLLM 267-299 W), 594-1,082 tok/s
+  regardless of size (8B 737-798) = host-bound. 8B b16/b28: 0.80-0.98x vLLM's power, 0.45-0.51x its tok/s, 1.91-2.27x J.
+  Prefill 1.20-1.65x (b1), 1.24-2.21x (b>=4).
+* GPU-sampling ablation: Qwen2.5 J falls 1.39-3.47x at b64, 1.67-2.35x at b16 (most for 0.5B), to 1.42-2.27x vLLM; 8B 1.48-1.80x
+  at b16 (so the 8B mid-batch gap is partly host time although power is near vLLM's), <=1.07x at b64; batch gain 12.6-22.5x.
+* Paper: E13 un-held (`HOLD = set()` in src/jpt/paper.py). results_e13.tex: SGLang, llama.cpp, "What carries over" (batch gain
+  for 8B 20.4-27.7x across all three engines; for small models it needs an engine that keeps the GPU fed). Old "engine-invariant /
+  fundamental GPU memory hierarchy" claims in abstract, intro (v), discussion replaced by macro-backed statements. Method: both
+  ablations. New macros in paper_ext.framework (Small/Eightb ranges, power ratios, GPU-sampling per size); E13 table/macros keep
+  trailing zeros (15.0, 0.0200). Fig. 10 (E13) is page-wide 2x3 with plain tick labels; Fig. 7 (E10) legend no longer clipped and
+  the two models have distinct markers. Build: 15 pages, 0 undefined refs, 0 overfull boxes; pages rendered and checked.
+* Not touched: Table 9 (model size) still prints "0.02", "26x" (generic fmt drops trailing zeros); A100 branch data; Q2 human
+  verification; Drive backup of the final raw data (`bash scripts/backup_drive.sh`).
+* Next: (1) Drive backup; (2) A100 (CP14); (3) human: verify Q2 published figures.

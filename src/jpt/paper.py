@@ -537,9 +537,8 @@ def main(argv=None):
     # An extension section, and every sentence elsewhere that cites it, is guarded by \Ready<Name>,
     # defined only when all the section's macros exist (optional \ifdefined...\fi blocks excepted).
     # HOLD keeps a section hidden even then: its experiment is incomplete or its text has not been
-    # checked against the data. E13 (CLAUDE.md CP15): 1.5B groups incomplete, and results_e13.tex /
-    # the abstract clause claim "invariance" that the macros contradict (HF batch gain 1x vs vLLM 24x).
-    HOLD = {"Framework"}
+    # checked against the data (E13 was held from CP15 until its redesign was complete, CP17).
+    HOLD = set()
     for name, sec, prefixes in [("Context", "results_e7", ("Ctx",)), ("OutLen", "results_e8", ("OutLen",)),
                                 ("Open", "results_e9", ("Open",)), ("Tp", "results_e10", ("Tp",)),
                                 ("Moe", "results_e11", ("Moe", "DenseBatch")),

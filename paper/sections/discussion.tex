@@ -34,7 +34,7 @@ length\ifdefined\ReadyOutLen{} (Sec.~\ref{sec:outlen})\fi, Poisson arrivals\ifde
 (Sec.~\ref{sec:openloop})\fi, latency targets (Sec.~\ref{sec:slo}), scale-out to two GPUs\ifdefined\ReadyTp{} (Sec.~\ref{sec:tp})\fi,
 mixture of experts\ifdefined\ReadyMoe{} (Sec.~\ref{sec:moe})\fi,\ifdefined\ReadyFramework\else{} and\fi{} model size from 0.5B to 8B\ifdefined\ReadyModelSize{} (Sec.~\ref{sec:modelsize})\fi\ifdefined\ReadyFramework,
 and the serving engine (Sec.~\ref{sec:framework})\fi.
-\ifdefined\ReadyFramework These sweeps demonstrate that our core conclusions---the dominance of batching, the memory-bound scaling regime at small batch, and the physical limits of tensor execution---are neither artifacts of vLLM nor unique to 8B architectures, but fundamental properties of GPU memory hierarchies. \fi Absolute values for a real service will differ; the extensions show in which direction and roughly by how much.
+\ifdefined\ReadyFramework The engine comparison qualifies the batch factor: for Llama-3-8B it holds across vLLM, SGLang and llama.cpp (batch gain \EngineEightbBatchGainMin--\EngineEightbBatchGainMax$\times$), but llama.cpp leaves the GPU waiting at high batch on the 0.5B and 1.5B models and gains only \EngineLlamacppSmallBatchGainMin--\EngineLlamacppSmallBatchGainMax$\times$ there, so the batch factor assumes an engine that keeps the GPU busy (Sec.~\ref{sec:framework}). \fi Absolute values for a real service will differ; the extensions show in which direction and roughly by how much.
 
 \paragraph{Published figures.} The Q2 values were transcribed from the papers with page and table
 locations and verified against the published texts (Table~\ref{tab:q2}). Several are derived from rated
