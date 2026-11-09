@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# HF CausalLM Serving Engine wrapper
+# Compatible drop-in with vllm serve CLI syntax
+set -euo pipefail
+JPT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export PYTHONPATH="$JPT_ROOT/src:${PYTHONPATH:-}"
+exec "$JPT_ROOT/.venv/bin/python" -m jpt.hf_server "$@"

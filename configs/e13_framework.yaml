@@ -1,0 +1,17 @@
+# E13: Cross-framework serving engine validation.
+# Measures whether energy efficiency, batching gains, and idle power amortization
+# are invariant across serving frameworks (vLLM vs HuggingFace PyTorch CausalLM engine)
+# or an artifact of vLLM's runtime.
+base: experiment.yaml
+experiment: e13
+
+server:
+  exe: "scripts/hf_serve"
+  gpu_memory_utilization: 0.85
+  startup_timeout_s: 1500
+
+grid:
+  models: [qwen2.5-0.5b, qwen2.5-1.5b]
+  precisions: [bf16]
+  batches: [1, 4, 16, 28, 64]
+  phases: [decode, prefill]

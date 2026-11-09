@@ -1,0 +1,23 @@
+\begin{table*}[t]\centering\small
+\caption{Energy per output token (\Jt{}, decode, mean of the valid repetitions) by model size. Qwen2.5 from E12, the 8B models from the main grid, the MoE (active / total parameters; INT4 only, its BF16 needs two GPUs) from E11. INT4 gain = BF16 \Jt{} / INT4 \Jt{}; last column = batch-1 / batch-64 \Jt{} in BF16.}\label{tab:modelsize}
+\fitto{\textwidth}{%
+\begin{tabular}{llrrrrrrrr}
+\toprule
+GPU & Model & Params & BF16 b1 & BF16 b64 & INT4 b1 & INT4 b64 & INT4 gain b1 & INT4 gain b64 & BF16 b1/b64 \\
+\midrule
+RTX A6000 & Qwen2.5-0.5B & 0.49B & 0.629 & 0.0272 & 0.444 & 0.0244 & 1.41$\times$ & 1.12$\times$ & 23.1$\times$ \\
+RTX A6000 & Qwen2.5-1.5B & 1.54B & 1.70 & 0.0601 & 0.850 & 0.0432 & 2.00$\times$ & 1.39$\times$ & 28.3$\times$ \\
+RTX A6000 & Qwen2.5-3B & 3.09B & 3.12 & 0.105 & 1.43 & 0.0681 & 2.18$\times$ & 1.54$\times$ & 29.7$\times$ \\
+RTX A6000 & Llama-3-8B & 8.03B & 6.95 & 0.251 & 2.61 & 0.154 & 2.67$\times$ & 1.63$\times$ & 27.7$\times$ \\
+RTX A6000 & Granite-3.3-8B & 8.17B & 7.64 & 0.293 & 2.66 & 0.172 & 2.87$\times$ & 1.70$\times$ & 26$\times$ \\
+RTX A6000 & Qwen3-30B-A3B (MoE) & 3.3B / 30.5B & -- & -- & 1.65 & 0.163 & -- & -- & -- \\
+L40S & Qwen2.5-0.5B & 0.49B & 0.474 & 0.02 & 0.331 & 0.0156 & 1.43$\times$ & 1.28$\times$ & 23.7$\times$ \\
+L40S & Qwen2.5-1.5B & 1.54B & 1.36 & 0.0501 & 0.607 & 0.0317 & 2.23$\times$ & 1.58$\times$ & 27$\times$ \\
+L40S & Qwen2.5-3B & 3.09B & 2.52 & 0.0857 & 1.02 & 0.0512 & 2.49$\times$ & 1.67$\times$ & 29.4$\times$ \\
+L40S & Llama-3-8B & 8.03B & 6.19 & 0.235 & 2.06 & 0.125 & 3.00$\times$ & 1.88$\times$ & 26.3$\times$ \\
+L40S & Granite-3.3-8B & 8.17B & 6.32 & 0.267 & 2.14 & 0.144 & 2.96$\times$ & 1.86$\times$ & 23.7$\times$ \\
+L40S & Qwen3-30B-A3B (MoE) & 3.3B / 30.5B & -- & -- & 1.17 & 0.143 & -- & -- & -- \\
+\bottomrule
+\end{tabular}
+}
+\end{table*}

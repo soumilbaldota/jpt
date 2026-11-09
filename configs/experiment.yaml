@@ -56,6 +56,33 @@ models:
     num_kv_heads: 8
     head_dim: 128
     max_context: 8192
+  qwen2.5-0.5b:
+    hf_id: Qwen/Qwen2.5-0.5B-Instruct
+    path: models/qwen2.5-0.5b
+    params_b: 0.49
+    unquantized_params_b: 0.13
+    num_layers: 24
+    num_kv_heads: 2
+    head_dim: 64
+    max_context: 32768
+  qwen2.5-1.5b:
+    hf_id: Qwen/Qwen2.5-1.5B-Instruct
+    path: models/qwen2.5-1.5b
+    params_b: 1.54
+    unquantized_params_b: 0.23
+    num_layers: 28
+    num_kv_heads: 2
+    head_dim: 128
+    max_context: 32768
+  qwen2.5-3b:
+    hf_id: Qwen/Qwen2.5-3B-Instruct
+    path: models/qwen2.5-3b
+    params_b: 3.09
+    unquantized_params_b: 0.31
+    num_layers: 36
+    num_kv_heads: 2
+    head_dim: 128
+    max_context: 32768
   # E10/E11 only (not in grid.models): mixture of experts, 128 experts, 8 active per token.
   # The project fileset is full, so the weights are staged per job on node-local disk
   # (python -m jpt.stage; SHA-256 vs models/MANIFEST_staged.json). models/ holds config + tokenizer.
@@ -124,6 +151,13 @@ gpus:
     tdp_w: 300
     bf16_tflops: 155
     arch: "Ampere (sm86), GDDR6, no FP8 tensor cores"
+  a100:
+    match: "A100"
+    memory_gb: 80
+    mem_bw_gbs: 2039
+    tdp_w: 400
+    bf16_tflops: 312
+    arch: "Ampere (sm80), HBM2e, no FP8 tensor cores"
   l40s:
     match: "L40S"
     memory_gb: 48

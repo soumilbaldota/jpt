@@ -1,0 +1,20 @@
+# E13 ablation: llama.cpp sampling on the GPU. llama-server samples each request's next token on the CPU by default
+# (its sampler chain over the full vocabulary, per request, every step), and at high batch the GPU waits for it:
+# diagnostic 13835508 (L40S, Qwen2.5-0.5B, decode batch 64, 256 output tokens, one node): CPU sampling 589 tok/s at
+# 101 W (idle 89 W), GPU sampling (--backend-sampling, experimental in b12189) 2,890 tok/s at 158 W.
+# This config repeats decode at batches 1, 16 and 64 (3 reps) with GPU sampling; everything else is as in
+# bf16-llamacpp-fullbatch (configs/e13_engines.yaml). Run ids carry the precision key bf16-llamacpp-gpusampling.
+base: e13_engines.yaml
+
+precisions:
+  bf16-llamacpp-gpusampling:
+    checkpoint: base
+    weight_bits: 16
+    kv_bits: 16
+    vllm_args: ["--engine", "llamacpp", "--dtype", "bfloat16", "--llamacpp-batch-size", "139264", "--llamacpp-backend-sampling"]
+
+grid:
+  models: [qwen2.5-0.5b, qwen2.5-1.5b, llama-3-8b]
+  precisions: [bf16-llamacpp-gpusampling]
+  batches: [1, 16, 64]
+  phases: [decode]
