@@ -1,0 +1,12 @@
+# llama.cpp for E13 (scripts/build_llamacpp.sh): tag, commit, CUDA toolkit, archs, build host, flags
+tag=b12189
+commit=80d2c0c2c56e4a1bbf74be98f64b99927bf230bc
+cuda=12.9
+cuda_architectures=86;89
+build_host=ins092
+gcc=11.5.0
+static=1
+cxx_flags=-DCPPHTTPLIB_KEEPALIVE_TIMEOUT_SECOND=3600 -DCPPHTTPLIB_KEEPALIVE_MAX_COUNT=0
+openssl=off
+patch=llamacpp-stream-connection-close.patch sha256=62da5758120722b832416d36a50843634989017f5b7dd90e880f03cab2c9a260
+llama-server_sha256=bacf850a857cadb6455a2834c45d2b581c83d13afac20d0683cde7c929dc4641

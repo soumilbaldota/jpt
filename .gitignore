@@ -15,6 +15,7 @@ models/*
 !models/MANIFEST.json
 !models/MANIFEST_staged.json
 !models/MANIFEST_checkpoints.json
+!models/MANIFEST_gguf.json
 checkpoints/*.tmp
 harness/target/
 results/claims/
@@ -27,3 +28,11 @@ paper/*.blg
 paper/*.out
 paper/preview/
 paper/build_final.log
+
+# analysis caches (rebuilt from results/raw)
+results/analysis/*_cache.pkl
+report/*.aux
+report/*.log
+report/*.bbl
+report/*.blg
+report/*.out

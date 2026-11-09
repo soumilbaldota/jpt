@@ -9,6 +9,7 @@ import shutil
 from fractions import Fraction
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from .analyze import GPU_LABEL
@@ -95,11 +96,18 @@ def generate(an: Path, paper: Path, M: dict, macro_name, fmt, esc, table, model_
 
     sweeps(ext, M, macro_name, fmt)
     scaleout(ext, M, macro_name, fmt)
+    modelsize(ext, M, macro_name, fmt, table, paper)
+    framework(ext, M, macro_name, fmt, table, paper)
 
     # ---------------------------------------------------------------- provenance of the extension runs
     prov = _read(ext / "provenance.csv")
+    if not prov.empty and "analysed" in prov:
+        ret = prov[~prov.analysed.astype(bool)]
+        M["NEngineRetiredHf"] = str(int(ret[ret.precision_retired == "bf16"].n_runs.sum()))
+        M["NEngineRetiredLlamacpp"] = str(int(ret[ret.precision_retired == "bf16-llamacpp"].n_runs.sum()))
+        prov = prov[prov.analysed.astype(bool)]
     if not prov.empty:
-        M["NExtRuns"] = str(int(prov.n_runs.sum()))
+        M["NExtRuns"] = f"{int(prov.n_runs.sum()):,}".replace(",", "{,}")
         nb = prov.binary_sha256.nunique()
         M["ExtBinariesPhrase"] = "one harness binary" if nb == 1 else f"{nb} harness binaries"
         M["ExtBinaries"] = ", ".join(rf"\texttt{{{b}}}" for b in sorted(prov.binary_sha256.dropna().unique()))
@@ -310,3 +318,257 @@ def scaleout(ext: Path, M: dict, macro_name, fmt):
             top = bg.apply(lambda r: r.dropna().index.max(), axis=1)
             _range(M, "MoeBatchGainMax", pd.Series([bg.at[i, 1] / bg.at[i, b] for i, b in top.items()]).dropna(), fmt)
             _range(M, "MoeMaxBatch", top.astype(float), lambda x, d: f"{x:.0f}")
+
+
+def modelsize(ext: Path, M: dict, macro_name, fmt, table, paper: Path):
+    """E12 model size (Qwen2.5 0.5B/1.5B/3B + the 8B grid models), per GPU. The MoE is shown, never fitted."""
+    ms = _read(ext / "e12_modelsize.csv")
+    if ms.empty:
+        return
+    import numpy as np
+    label = {"qwen2.5-0.5b": "Qwen2.5-0.5B", "qwen2.5-1.5b": "Qwen2.5-1.5B", "qwen2.5-3b": "Qwen2.5-3B",
+             "llama-3-8b": "Llama-3-8B", "granite-3.3-8b": "Granite-3.3-8B", "qwen3-30b-a3b": "Qwen3-30B-A3B (MoE)"}
+    gpu_label = {"a6000": "RTX A6000", "l40s": "L40S", "l40": "L40"}
+    ms["dense"] = ms["dense"].astype(str).str.lower().isin(["true", "1"])
+    gpus = [g for g in ("a6000", "l40s", "l40") if g in set(ms.gpu)] + sorted(set(ms.gpu) - {"a6000", "l40s", "l40"})
+    dense = ms[ms.dense]
+    M["ModelSizeMinParams"] = fmt(dense.params_active_b.min(), 2)
+    M["ModelSizeMaxParams"] = fmt(dense.params_active_b.max(), 3)
+    M["ModelSizeGpus"] = " and ".join(gpu_label.get(g, g) for g in gpus)
+
+    def cell(d, model, prec, batch, col="j_per_output_token"):
+        v = d[(d.model == model) & (d.precision == prec) & (d.batch == batch)][col]
+        return float(v.iloc[0]) if len(v) else np.nan
+
+    rows = []
+    for g in gpus:
+        G = macro_name("ModelSize", g)
+        dg = ms[ms.gpu == g]
+        dd = dg[dg.dense]
+        models = sorted(dg.model.unique(), key=lambda m: (not dg[dg.model == m].dense.iloc[0],
+                                                           dg[dg.model == m].params_active_b.iloc[0]))
+        bgains = []
+        for m in models:
+            T = G + macro_name(m)
+            for b in (1, 64):
+                v = cell(dg, m, "int4", b, "int4_gain") if m in set(dd.model) else np.nan
+                if pd.notna(v):
+                    M[T + f"IntGainB{'One' if b == 1 else 'SixFour'}"] = fmt(v, 3)
+            bg = cell(dd, m, "bf16", 64, "batch_gain")
+            if pd.notna(bg):
+                M[T + "BatchGain"] = fmt(bg, 3)
+                bgains.append(bg)
+            j = {(p, b): cell(dg, m, p, b) for p in ("bf16", "int4") for b in (1, 64)}
+            act, tot = dg[dg.model == m].params_active_b.iloc[0], dg[dg.model == m].params_total_b.iloc[0]
+            par = f"{act:.2f}B" if abs(act - tot) < 1e-6 else f"{act:.1f}B / {tot:.1f}B"
+            g1, g64 = cell(dg, m, "int4", 1, "int4_gain"), cell(dg, m, "int4", 64, "int4_gain")
+            rows.append([gpu_label.get(g, g), label.get(m, m), par] + [fmt(j[k], 3) for k in
+                        [("bf16", 1), ("bf16", 64), ("int4", 1), ("int4", 64)]]
+                        + [f"{fmt(x, 3)}$\\times$" if pd.notna(x) else "--" for x in (g1, g64, bg)])
+        if bgains:
+            M[G + "BatchGainMin"], M[G + "BatchGainMax"] = fmt(min(bgains), 3), fmt(max(bgains), 3)
+        # the two 8B models as one range (one value when they agree to the printed digits)
+        big = dd[dd.params_active_b >= 8.0]
+        for b in (1, 64):
+            v = big[(big.precision == "int4") & (big.batch == b)].int4_gain.dropna()
+            if len(v) == 2:
+                lo, hi = fmt(v.min(), 3), fmt(v.max(), 3)
+                M[G + f"EightBIntGainB{'One' if b == 1 else 'SixFour'}"] = lo if lo == hi else f"{lo}--{hi}"
+        # MoE (INT4) vs the dense model of about the same active size (Qwen2.5-3B, 3.09B vs 3.3B active)
+        for b in (1, 64):
+            moe_j, d3_j = cell(dg, "qwen3-30b-a3b", "int4", b), cell(dd, "qwen2.5-3b", "int4", b)
+            if pd.notna(moe_j) and pd.notna(d3_j):
+                M[G + f"MoeOverThreeBIntB{'One' if b == 1 else 'SixFour'}"] = fmt(moe_j / d3_j, 3)
+        # power law J ~ P^alpha over the dense models (BF16), per GPU and batch
+        for b in (1, 64):
+            db = dd[(dd.batch == b) & (dd.precision == "bf16")].dropna(subset=["params_active_b", "j_per_output_token"])
+            if db.model.nunique() >= 4:
+                alpha = np.polyfit(np.log(db.params_active_b), np.log(db.j_per_output_token), 1)[0]
+                M[G + f"ScalingExpB{'One' if b == 1 else 'SixFour'}"] = fmt(alpha, 2)
+
+    excl = _read(ext / "exclusions.csv")
+    e = excl[excl.exp == "e12"] if not excl.empty and "exp" in excl else pd.DataFrame()
+    M["ModelSizeNExcluded"] = str(len(e))
+    if len(e):
+        M["ModelSizeMaxTraceGap"] = fmt(100 * e.trace_vs_counter.abs().max(), 2)
+        cells = sorted({(label.get(r.model, r.model), r.precision.upper(), r.phase, int(r.batch), gpu_label.get(r.gpu, r.gpu))
+                        for r in e.itertuples()})
+        M["ModelSizeExcludedCells"] = "; ".join(f"{m} {p} {ph}, batch {b}, {g}" for m, p, ph, b, g in cells)
+
+    table(paper / "tables" / "modelsize.tex",
+          ["GPU", "Model", "Params", "BF16 b1", "BF16 b64", "INT4 b1", "INT4 b64", "INT4 gain b1", "INT4 gain b64",
+           "BF16 b1/b64"],
+          rows, "llrrrrrrrr",
+          "Energy per output token (\\Jt{}, decode, mean of the valid repetitions) by model size. Qwen2.5 from E12, "
+          "the 8B models from the main grid, the MoE (active / total parameters; INT4 only, its BF16 needs two GPUs) "
+          "from E11. INT4 gain = BF16 \\Jt{} / INT4 \\Jt{}; last column = batch-1 / batch-64 \\Jt{} in BF16.",
+          "tab:modelsize", wide=True)
+
+
+ENGINE_TEX = {"vllm": "vLLM", "sglang": "SGLang", "llamacpp": "llama.cpp"}
+ENGINE_MACRO = {"vllm": "Vllm", "sglang": "Sglang", "llamacpp": "Llamacpp"}
+
+
+def framework(ext: Path, M: dict, macro_name, fmt, table, paper: Path):
+    """E13 serving engines (vLLM, SGLang, llama.cpp; BF16, same weights). Macros only from complete cells:
+    an engine's (gpu, model) contributes when its decode batch-1 and batch-64 cells and the matching vLLM cells
+    exist with 3 valid repetitions each."""
+    from .extensions import MODEL_LABEL
+    fmt0 = fmt
+
+    def fmt(x, digits=3):   # three significant figures with trailing zeros (15.0, 0.0200) in this section
+        if digits == 3 and isinstance(x, (float, np.floating)) and np.isfinite(x) and (10 <= abs(x) < 100 or 0 < abs(x) < 0.1):
+            return f"{x:#.3g}"
+        return fmt0(x, digits)
+
+    def rng(name, v):        # \<name>Min, \<name>Max over the finite values
+        v = [x for x in v if np.isfinite(x)]
+        if v:
+            M[f"{name}Min"], M[f"{name}Max"] = fmt(min(v), 3), fmt(max(v), 3)
+
+    en = _read(ext / "e13_engines.csv")
+    if en.empty:
+        return
+    dec = en[en.phase == "decode"]
+    pre = en[en.phase == "prefill"]
+    cell = lambda d, g, m, e, b: d[(d.gpu == g) & (d.model == m) & (d.engine == e) & (d.batch == b)]
+    keep = []   # (gpu, model, engine) with b1 and b64 for the engine and for vLLM
+    for (g, m, e), _ in dec.groupby(["gpu", "model", "engine"]):
+        if e in ENGINE_TEX and all(len(c := cell(dec, g, m, x, b)) and c.n_reps.iloc[0] >= 3
+                                   for x in {e, "vllm"} for b in (1, 64)):
+            keep.append((g, m, e))
+    if not keep:
+        return
+    rows = []
+    for g, m, e in sorted(keep, key=lambda t: (list(GPU_LABEL).index(t[0]) if t[0] in GPU_LABEL else 9, t[1],
+                                               list(ENGINE_TEX).index(t[2]))):
+        G, Mm, E = macro_name("Engine", g), macro_name("", m), ENGINE_MACRO[e]
+        b1, b64 = cell(dec, g, m, e, 1).iloc[0], cell(dec, g, m, e, 64).iloc[0]
+        M[f"{G}{Mm}{E}BatchGain"] = fmt(b64.batch_gain, 3)
+        M[f"{G}{Mm}{E}PowerBOne"], M[f"{G}{Mm}{E}PowerBSixFour"] = fmt(b1.mean_power_w, 3), fmt(b64.mean_power_w, 3)
+        M[f"{G}{Mm}{E}TokPerSBSixFour"] = fmt(b64.output_tok_per_s, 3)
+        if e != "vllm":
+            M[f"{G}{Mm}{E}OverVllmBOne"] = fmt(b1.over_vllm, 3)
+            M[f"{G}{Mm}{E}OverVllmBSixFour"] = fmt(b64.over_vllm, 3)
+        p64 = cell(pre, g, m, e, 64)
+        rows.append([GPU_LABEL.get(g, g), MODEL_LABEL.get(m, m), ENGINE_TEX[e], fmt(b1.j, 3), fmt(b64.j, 3),
+                     f"{fmt(b64.batch_gain, 3)}$\\times$",
+                     "--" if e == "vllm" else f"{fmt(b1.over_vllm, 3)}$\\times$",
+                     "--" if e == "vllm" else f"{fmt(b64.over_vllm, 3)}$\\times$",
+                     fmt(1e3 * p64.j.iloc[0], 3) if len(p64) else "--",
+                     "--" if e == "vllm" or not len(p64) else f"{fmt(p64.over_vllm.iloc[0], 3)}$\\times$"])
+    k = pd.DataFrame(keep, columns=["gpu", "model", "engine"])
+    sel = dec.merge(k, on=["gpu", "model", "engine"])
+    for e in ENGINE_TEX:
+        s_e = sel[sel.engine == e]
+        if s_e.empty:
+            continue
+        bg = s_e[s_e.batch == 64].batch_gain
+        M[f"Engine{ENGINE_MACRO[e]}BatchGainMin"], M[f"Engine{ENGINE_MACRO[e]}BatchGainMax"] = fmt(bg.min(), 3), fmt(bg.max(), 3)
+        if e != "vllm":
+            for b, B in [(1, "BOne"), (64, "BSixFour")]:
+                r = s_e[s_e.batch == b].over_vllm
+                M[f"Engine{ENGINE_MACRO[e]}OverVllm{B}Min"], M[f"Engine{ENGINE_MACRO[e]}OverVllm{B}Max"] = fmt(r.min(), 3), fmt(r.max(), 3)
+            r = s_e.over_vllm
+            M[f"Engine{ENGINE_MACRO[e]}OverVllmMin"], M[f"Engine{ENGINE_MACRO[e]}OverVllmMax"] = fmt(r.min(), 3), fmt(r.max(), 3)
+            pr = pre.merge(k, on=["gpu", "model", "engine"])
+            pr = pr[(pr.engine == e) & pr.over_vllm.notna()]
+            for sub, tag in [(pr, ""), (pr[pr.batch == 1], "BOne"), (pr[pr.batch >= 4], "FromFour")]:
+                if not sub.empty:
+                    M[f"EnginePrefill{ENGINE_MACRO[e]}OverVllm{tag}Min"] = fmt(sub.over_vllm.min(), 3)
+                    M[f"EnginePrefill{ENGINE_MACRO[e]}OverVllm{tag}Max"] = fmt(sub.over_vllm.max(), 3)
+    M["EngineGpus"] = " and ".join(GPU_LABEL.get(g, g) for g in GPU_LABEL if g in set(k.gpu))
+    # llama.cpp, decode: the two Qwen2.5 models ("Small") and Llama-3-8B ("Eightb") separately, against vLLM.
+    lc, vl = sel[sel.engine == "llamacpp"], sel[sel.engine == "vllm"]
+    small = lambda d: d[d.model.str.startswith("qwen2.5")]
+    eightb = lambda d: d[d.model == "llama-3-8b"]
+    if not lc.empty:
+        for tag, f in [("Small", small), ("Eightb", eightb)]:
+            l1, l64, v64 = f(lc[lc.batch == 1]), f(lc[lc.batch == 64]), f(vl[vl.batch == 64])
+            rng(f"EngineLlamacpp{tag}BatchGain", l64.batch_gain)
+            rng(f"EngineLlamacpp{tag}OverVllmBOne", l1.over_vllm)
+            rng(f"EngineLlamacpp{tag}OverVllmBSixFour", l64.over_vllm)
+            rng(f"EngineLlamacpp{tag}PowerBSixFour", l64.mean_power_w)
+            rng(f"EngineLlamacpp{tag}TokPerSBSixFour", l64.output_tok_per_s)
+            if "idle_power_w" in l64:
+                rng(f"EngineLlamacpp{tag}IdlePowerBSixFour", l64.idle_power_w)
+            rng(f"EngineVllm{tag}BatchGain", v64.batch_gain)
+            rng(f"EngineVllm{tag}PowerBSixFour", v64.mean_power_w)
+            rng(f"EngineVllm{tag}TokPerSBSixFour", v64.output_tok_per_s)
+        # Llama-3-8B at decode batch 16 and 28: J ratio, throughput ratio, llama.cpp power, median TPOT of both engines
+        mid = eightb(lc[lc.batch.isin([16, 28])]).merge(
+            eightb(vl[vl.batch.isin([16, 28])])[["gpu", "model", "batch", "output_tok_per_s", "tpot_p50_s", "mean_power_w"]],
+            on=["gpu", "model", "batch"], suffixes=("", "_v"))
+        rng("EngineLlamacppEightbMidPowerRatio", mid.mean_power_w / mid.mean_power_w_v)
+        rng("EngineLlamacppEightbMidOverVllm", mid.over_vllm)
+        rng("EngineLlamacppEightbMidTokRatio", mid.output_tok_per_s / mid.output_tok_per_s_v)
+        rng("EngineLlamacppEightbMidPower", mid.mean_power_w)
+        rng("EngineLlamacppEightbMidTpotMs", 1e3 * mid.tpot_p50_s)
+        rng("EngineVllmEightbMidTpotMs", 1e3 * mid.tpot_p50_s_v)
+        rng("EngineEightbBatchGain", eightb(sel[sel.batch == 64]).batch_gain)   # all three engines
+        # prefill: llama.cpp's board power / vLLM's in the same cell (all batches)
+        kl = k[k.engine == "llamacpp"][["gpu", "model"]]
+        pp = pre[pre.engine == "llamacpp"].merge(kl, on=["gpu", "model"]).merge(
+            pre[pre.engine == "vllm"][["gpu", "model", "batch", "mean_power_w"]], on=["gpu", "model", "batch"], suffixes=("", "_v"))
+        rng("EnginePrefillLlamacppPowerRatio", pp.mean_power_w / pp.mean_power_w_v)
+    table(paper / "tables" / "engines.tex",
+          ["GPU", "Model", "Engine", "b1 \\Jt{}", "b64 \\Jt{}", "b1/b64", "/vLLM b1", "/vLLM b64",
+           "prefill b64 mJ/tok", "prefill /vLLM"],
+          rows, "lllrrrrrrr",
+          "Serving engines (E13), BF16, same weights and workload. Decode \\Jt{} at batch 1 and 64 (mean of the valid "
+          "repetitions), batch gain (b1/b64), and the ratio to vLLM in the same cell; last two columns: prefill-only "
+          "energy per prompt token at batch 64 and its ratio to vLLM. vLLM cells: E12 (Qwen2.5) and the main grid (Llama-3-8B).",
+          "tab:engines", wide=True)
+    # SGLang below batch 64 (its default decode CUDA graphs reach batch 32 on these cards), and the ablation
+    # with graphs to 64 (engine "sglang-cg64", decode batch 64 only).
+    sg = sel[(sel.engine == "sglang") & (sel.batch <= 28)].over_vllm
+    if not sg.empty:
+        M["EngineSglangUpToTwentyEightOverVllmMin"] = fmt(sg.min(), 3)
+        M["EngineSglangUpToTwentyEightOverVllmMax"] = fmt(sg.max(), 3)
+    cg = dec[(dec.engine == "sglang-cg64") & (dec.batch == 64) & (dec.n_reps >= 3)]
+    rat, gain = [], []
+    for r in cg.itertuples():
+        G, Mm = macro_name("Engine", r.gpu), macro_name("", r.model)
+        d0 = cell(dec, r.gpu, r.model, "sglang", 64)
+        v0 = cell(dec, r.gpu, r.model, "vllm", 64)
+        if not len(d0) or not len(v0):
+            continue
+        d0, v0 = d0.iloc[0], v0.iloc[0]
+        M[f"{G}{Mm}SglangGraphsOverVllm"] = fmt(r.over_vllm, 3)
+        M[f"{G}{Mm}SglangGraphsGain"] = fmt(d0.j / r.j, 3)          # default / graphs-to-64
+        for tag, row in [("Sglang", d0), ("SglangGraphs", r), ("Vllm", v0)]:
+            M[f"{G}{Mm}{tag}PowerBSixFour"] = fmt(row.mean_power_w, 3)
+            M[f"{G}{Mm}{tag}TokPerSBSixFour"] = fmt(row.output_tok_per_s, 3)
+        rat.append(r.over_vllm)
+        gain.append(d0.j / r.j)
+    if rat:
+        M["EngineSglangGraphsOverVllmMin"], M["EngineSglangGraphsOverVllmMax"] = fmt(min(rat), 3), fmt(max(rat), 3)
+        M["EngineSglangGraphsGainMin"], M["EngineSglangGraphsGainMax"] = fmt(min(gain), 3), fmt(max(gain), 3)
+        M["EngineSglangGraphsGpus"] = " and ".join(GPU_LABEL.get(g, g) for g in GPU_LABEL if g in set(cg.gpu))
+    # llama.cpp with sampling on the GPU (engine "llamacpp-gpusampling", decode batches 1, 16, 64): per cell and batch,
+    # the gain over CPU sampling (default / GPU-sampling J), the ratio to vLLM, power and tok/s; batch gain 1 -> 64.
+    gs = dec[(dec.engine == "llamacpp-gpusampling") & (dec.n_reps >= 3)]
+    acc = {}
+    for r in gs.itertuples():
+        G, Mm, B = macro_name("Engine", r.gpu), macro_name("", r.model), {1: "BOne", 16: "BOneSix", 64: "BSixFour"}.get(r.batch)
+        d0 = cell(dec, r.gpu, r.model, "llamacpp", r.batch)
+        if B is None or not len(d0) or d0.n_reps.iloc[0] < 3:
+            continue
+        d0 = d0.iloc[0]
+        M[f"{G}{Mm}LlamacppGpuSamplingGain{B}"] = fmt(d0.j / r.j, 3)
+        M[f"{G}{Mm}LlamacppGpuSamplingOverVllm{B}"] = fmt(r.over_vllm, 3)
+        M[f"{G}{Mm}LlamacppGpuSamplingPower{B}"] = fmt(r.mean_power_w, 3)
+        M[f"{G}{Mm}LlamacppGpuSamplingTokPerS{B}"] = fmt(r.output_tok_per_s, 3)
+        acc.setdefault(("Gain", B), []).append(d0.j / r.j)
+        acc.setdefault(("OverVllm", B), []).append(r.over_vllm)
+        sz = "Small" if r.model.startswith("qwen2.5") else "Eightb" if r.model == "llama-3-8b" else None
+        if sz:   # the two Qwen2.5 models and Llama-3-8B separately
+            acc.setdefault((f"{sz}Gain", B), []).append(d0.j / r.j)
+            acc.setdefault((f"{sz}OverVllm", B), []).append(r.over_vllm)
+        if r.batch == 64 and np.isfinite(r.batch_gain):
+            M[f"{G}{Mm}LlamacppGpuSamplingBatchGain"] = fmt(r.batch_gain, 3)
+            acc.setdefault(("BatchGain", ""), []).append(r.batch_gain)
+    for (what, B), v in acc.items():
+        M[f"EngineLlamacppGpuSampling{what}{B}Min"], M[f"EngineLlamacppGpuSampling{what}{B}Max"] = fmt(min(v), 3), fmt(max(v), 3)
+    if acc:
+        M["EngineLlamacppGpuSamplingCells"] = str(len(acc.get(("Gain", "BSixFour"), [])))

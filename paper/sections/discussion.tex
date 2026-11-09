@@ -18,7 +18,7 @@ sidecar on the same NVML counter.
 (iv)~\emph{Llama weights.} Llama-3-8B was served from an ungated mirror whose weight files are
 byte-identical to Meta's release (equal git object ids of every LFS pointer, and SHA-256
 verified after download).
-(v)~\emph{Extensions.} E7--E11 were added after the proposal in response to review. The MoE
+(v)~\emph{Extensions.} E7--E13 were added after the proposal (E7--E11 in response to review). The MoE
 model uses Qwen's own FP8 and INT4 checkpoints rather than our quantization recipe, and its BF16
 weights are measured only with two-way tensor parallelism (Sec.~\ref{sec:extmethod}).
 
@@ -27,15 +27,14 @@ networking, power-supply losses and facility overhead (PUE) are excluded. Google
 suggest these add about 1.7$\times$ to accelerator energy in production~\cite{elsworth2025google}.
 Our idle-subtracted values remove the board's idle draw, but not that of the rest of the system.
 
-\paragraph{Workload.} The main grid gives every request exactly 1{,}024 prompt and 1{,}024 output
+\paragraph{Workload and model scope.} The main grid gives every request exactly 1{,}024 prompt and 1{,}024 output
 tokens at fixed concurrency, to isolate the three factors. The extensions test how far that
 carries: prompt length\ifdefined\ReadyContext{} (Sec.~\ref{sec:context})\fi, output
 length\ifdefined\ReadyOutLen{} (Sec.~\ref{sec:outlen})\fi, Poisson arrivals\ifdefined\ReadyOpen{}
-(Sec.~\ref{sec:openloop})\fi{} and latency targets (Sec.~\ref{sec:slo}). They still vary one thing at a
-time. Within a run all requests have the same lengths, there is no prefix reuse, arrivals are
-Poisson rather than a production trace, and the scale-out experiments stop at two GPUs in one
-node\ifdefined\ReadyTp{} (Sec.~\ref{sec:tp})\fi{} and one mixture-of-experts model\ifdefined\ReadyMoe{} (Sec.~\ref{sec:moe})\fi. Absolute values for a real service will differ; the
-extensions show in which direction and roughly by how much.
+(Sec.~\ref{sec:openloop})\fi, latency targets (Sec.~\ref{sec:slo}), scale-out to two GPUs\ifdefined\ReadyTp{} (Sec.~\ref{sec:tp})\fi,
+mixture of experts\ifdefined\ReadyMoe{} (Sec.~\ref{sec:moe})\fi,\ifdefined\ReadyFramework\else{} and\fi{} model size from 0.5B to 8B\ifdefined\ReadyModelSize{} (Sec.~\ref{sec:modelsize})\fi\ifdefined\ReadyFramework,
+and the serving engine (Sec.~\ref{sec:framework})\fi.
+\ifdefined\ReadyFramework The engine comparison qualifies the batch factor: for Llama-3-8B it holds across vLLM, SGLang and llama.cpp (batch gain \EngineEightbBatchGainMin--\EngineEightbBatchGainMax$\times$), but llama.cpp leaves the GPU waiting at high batch on the 0.5B and 1.5B models and gains only \EngineLlamacppSmallBatchGainMin--\EngineLlamacppSmallBatchGainMax$\times$ there, so the batch factor assumes an engine that keeps the GPU busy (Sec.~\ref{sec:framework}). \fi Absolute values for a real service will differ; the extensions show in which direction and roughly by how much.
 
 \paragraph{Published figures.} The Q2 values were transcribed from the papers with page and table
 locations and verified against the published texts (Table~\ref{tab:q2}). Several are derived from rated

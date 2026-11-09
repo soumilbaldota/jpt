@@ -1,0 +1,17 @@
+# E12: Model size and quantization scaling sweep.
+# Evaluates how energy per token and the precision lever scale across model parameter size
+# (0.49B, 1.54B, 3.09B, 8.0B/8.2B) across precisions (BF16, INT4-GPTQ) and batch sizes.
+base: experiment.yaml
+experiment: e12
+
+# Startup only (not a measurement setting). In Nov 2026 a cold vLLM start spends 18-20 min importing Python
+# from GPFS (three imports: CLI, model inspection subprocess, EngineCore), so starts took 1369-1489 s and
+# often hit the 1500 s default (CLAUDE.md CP14c).
+server:
+  startup_timeout_s: 3600
+
+grid:
+  models: [qwen2.5-0.5b, qwen2.5-1.5b, qwen2.5-3b]
+  precisions: [bf16, int4]
+  batches: [1, 4, 16, 28, 64]
+  phases: [decode, prefill]

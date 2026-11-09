@@ -7,7 +7,7 @@ Separating hardware, precision and batching in LLM inference energy
 
 ## Current state
 
-_Updated 2026-10-29 02:30 EDT (CP13; details in CLAUDE.md). Main grid and all extensions E7–E11 COMPLETE. All 2,259 runs valid (0 excluded). Paper compiled end-to-end (12 pages) with all extension sections enabled._
+_Updated 2026-11-09 (CP19; details in CLAUDE.md). One-page midpoint progress report: `report/progress.pdf` (build: `report/build.sh`). Main grid and extensions E7–E13 COMPLETE (main grid + E7–E11: 2,259 runs valid, 0 excluded; E12: 360 runs, 2 excluded by the 5% rule; E13: 432 analysed runs, 0 excluded). A100 results (separate branch, paused) are noted below but not yet in the analysis._
 
 | stage | status |
 |---|---|
@@ -18,7 +18,7 @@ _Updated 2026-10-29 02:30 EDT (CP13; details in CLAUDE.md). Main grid and all ex
 | E5 INT4 + 16-bit KV ablation | complete on A6000, L40S, L40 (180 runs) |
 | E6 L4-sized memory budget | complete (A6000, both models; 36 runs) |
 | E4 accuracy | complete: 8 (model, precision, GPU) rows × 4 tasks |
-| Q2, analysis, paper | done; `bash paper/build.sh` regenerates everything (`paper/main.pdf`, 12 pages; all extension sections active) |
+| Q2, analysis, paper | done; `bash paper/build.sh` regenerates everything (`paper/main.pdf`, 15 pages; E7–E13 sections active). `pdflatex` exists only on compute nodes: run the LaTeX passes with `srun` (CLAUDE.md CP15) |
 | **Open (human)** | verify the 21 published figures in `literature/published_figures.csv` (`status=entered` → `verified`); worksheet: `literature/VERIFY.md` |
 | E7 context length (128 → 64K prompt tokens) | **complete** on A6000, L40S (954 valid runs, 0 excluded); `configs/e7_context.yaml` |
 | E8 output length (128 → 4K) | **complete** on A6000, L40S (195 valid runs, 0 excluded); `configs/e8_output.yaml` |
@@ -26,6 +26,9 @@ _Updated 2026-10-29 02:30 EDT (CP13; details in CLAUDE.md). Main grid and all ex
 | E10 tensor parallel (2 × A6000) | **complete** (90 valid runs, 0 excluded; TP=2 vs TP=1 dense overhead 4–19%, enables Qwen MoE BF16 61 GB); `configs/e10_tp.yaml` |
 | E11 MoE (Qwen3-30B-A3B, Qwen's FP8 / GPTQ-Int4) | **complete** on A6000, L40S (120 valid runs, 0 excluded; 0.45–0.63× dense J/tok at b1, crossover at b4–b16); `configs/e11_moe.yaml` |
 | Latency targets, TDP audit | done; in the paper (Sec. "Latency targets", Q2) |
+| **E12 model size** (Qwen2.5 0.5B/1.5B/3B × BF16, INT4) | **complete** on A6000, L40S (360 runs; 2 excluded: L40S 1.5B INT4 prefill b1, trace/counter 5.9–6.3%). Batch-1 INT4 gain rises with size (A6000 1.41× at 0.5B → 2.67–2.87× at 8B; L40S 1.43× → 2.96–3.00×). RTX PRO 6000 not run (vLLM segfault in a Triton kernel load, CP14b); `configs/e12_modelsize.yaml` |
+| **E13 serving engines** (vLLM vs SGLang 0.5.19 vs llama.cpp b12189; Qwen2.5 0.5B/1.5B, Llama-3-8B; BF16) | **complete** on A6000, L40S (SGLang 180, llama.cpp 180, ablations: SGLang decode graphs to 64 = 18, llama.cpp GPU sampling = 54; 0 excluded). SGLang ≈ vLLM up to batch 28; llama.cpp batch gain 4.2–20.8× (vLLM 23–28×): host-bound at high batch on small models (CPU sampling), close to vLLM on Llama-3-8B at b64 (1.21–1.32×). `configs/e13_*.yaml`, `scripts/engine_serve`, `scripts/build_llamacpp.sh`. (The earlier HF-backend E13 and 14 llama.cpp runs with the default logical batch are retired; kept, not analysed.) |
+| **A100-SXM4-40GB** (standalone VM, branch `origin/a100-experiments`) | **paused**; E0, E3 (180), E5 (60), E6 (36) complete, E8 12 runs; 288 runs, 0 invalid. Decode J/token 0.48–0.80× the A6000. Data only in that branch's `results/backups/a100_snapshot_latest.tar.gz`; not yet in the analysis or paper (provenance checks in CLAUDE.md CP14). Remaining sweeps will run on the VM later |
 
 Headline (2,259 valid runs, 0 excluded): batching 1→64 cuts J/token by a median of 18.7×,
 precision by 2.31× (worst/best), GPU generation by 1.19×. Shapley split of the largest
@@ -37,8 +40,11 @@ window edges only.
 
 ### Status of experiment jobs
 
-All jobs have completed successfully. There are no active or queued experiment jobs in Slurm.
-All 12 groups across E7–E11 have reached `complete` status with 0 excluded runs.
+E7–E13: all groups `complete` (table below). No jobs in flight (2026-11-08). E12 ran with
+`-p short --qos=h012 --time=12:00:00 --constraint=<A6000|l40s> --exclude=ins082,ins058,ins094 scripts/worker_e12.sbatch`;
+a group the worker refuses (>= 6 failure records) runs with `scripts/grid_group.sbatch <gpu> <config> <model> <precision>`.
+E13 ran with `sbatch -p short --qos=h012 --time=08:00:00 --constraint=<A6000|l40s> scripts/worker_e13.sbatch --precisions <bf16-sglang|bf16-llamacpp-fullbatch>`
+(ablations: `--export=ALL,E13_CONFIG=configs/e13_sglang_graphs.yaml` or `configs/e13_llamacpp_sampling.yaml`).
 
 | experiment | GPU(s) | models & precisions | runs | status |
 |---|---|---|---|---|
@@ -47,6 +53,8 @@ All 12 groups across E7–E11 have reached `complete` status with 0 excluded run
 | E9 open-loop | A6000, L40S | Granite, Llama × BF16, INT4 | 144 | complete (0 excluded) |
 | E10 tensor parallel | 2 × A6000 | Granite, Llama, Qwen3-30B × BF16 | 90 | complete (0 excluded) |
 | E11 MoE | A6000, L40S | Qwen3-30B-A3B × FP8, INT4 | 120 | complete (0 excluded) |
+| E12 model size | A6000, L40S | Qwen2.5 0.5B, 1.5B, 3B × BF16, INT4 | 360 | complete (2 excluded, 5% rule) |
+| E13 serving engines | A6000, L40S | Qwen2.5 0.5B, 1.5B, Llama-3-8B × BF16 × SGLang, llama.cpp (+2 ablations) | 432 | complete (0 excluded) |
 
 ## Layout
 
@@ -69,6 +77,16 @@ simpler: pandas/matplotlib analysis, torch matmul loads for the sensor check, HF
 llm-compressor and lm-eval.
 
 ## Reproduce
+
+### Standalone GPU VM (e.g. A100)
+
+To set up and run on a fresh standalone GPU VM (idempotent, skips completed steps):
+```bash
+bash scripts/setup_vm.sh          # sets up tools, .venv, harness, models, prompt pools
+bash scripts/setup_vm.sh --run    # sets up and immediately starts the BF16 inference grid
+```
+
+### Slurm Cluster (Insomnia)
 
 ```bash
 source scripts/env.sh                       # tool paths; everything lives in the repo

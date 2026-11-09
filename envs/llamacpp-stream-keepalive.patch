@@ -1,0 +1,15 @@
+diff --git a/tools/server/server-http.cpp b/tools/server/server-http.cpp
+index cf147c7..74e7442 100644
+--- a/tools/server/server-http.cpp
++++ b/tools/server/server-http.cpp
+@@ -657,7 +657,9 @@ static void process_handler_response(server_http_req_ptr && request, server_http
+                 sink.done();
+                 SRV_DBG("%s", "http: stream ended\n");
+             }
+-            return has_next;
++            // jpt patch: report success after done(). Returning false here makes cpp-httplib treat the
++            // finished stream as cancelled and close the connection, which a pooling client may reuse.
++            return true;
+         };
+         const auto on_complete = [request = q_ptr, response = r_ptr](bool) mutable {
+             response->on_complete();

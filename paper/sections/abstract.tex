@@ -19,8 +19,10 @@ has amortized the weight reads. The decomposition depends on the workload%
 \ifdefined\ReadyOpen; under Poisson arrivals energy per token follows the concurrency
 the load produces, so at \OpenLowLoad{} of capacity a token costs
 \OpenLowLoadPenaltyMin--\OpenLowLoadPenaltyMax$\times$ as much as at \OpenHighLoad\fi%
-\ifdefined\SloTwoFivePrecRatioMedian; and a 25\,ms p90 per-token latency target caps the batch for
-BF16 more than for INT4, widening the precision gap to a median \SloTwoFivePrecRatioMedian$\times$\fi.
+\ifdefined\SloTwoFivePrecRatioMedian; a 25\,ms p90 per-token latency target caps the batch for
+BF16 more than for INT4, widening the precision gap to a median \SloTwoFivePrecRatioMedian$\times$\fi%
+\ifdefined\ReadyModelSize; from 0.5B to 8B dense parameters, energy per token grows slightly less than linearly with size and the batch-1 INT4 gain grows with size (\ModelSizeLFourZerosQwenTwoFiveZeroFivebIntGainBOne$\times$ at 0.5B to \ModelSizeLFourZerosEightBIntGainBOne$\times$ at 8B on the L40S)\fi%
+\ifdefined\ReadyFramework; and it depends on the serving engine: for Llama-3-8B, vLLM, SGLang and llama.cpp all gain \EngineEightbBatchGainMin--\EngineEightbBatchGainMax$\times$ from batch 1 to 64, but on the 0.5B and 1.5B models llama.cpp leaves the GPU waiting at high batch and gains only \EngineLlamacppSmallBatchGainMin--\EngineLlamacppSmallBatchGainMax$\times$\fi.
 Along the way we find that polling NVML's energy counter makes
 it under-report on the RTX A6000 (by \CounterPollAbsOneZeroZeroms\% at a 100\,ms polling interval and \CounterPollAbsOnems\% at 1\,ms). Placed
 next to published figures for NorthPole, WaferLLM and rated-power GPU baselines, our measurements

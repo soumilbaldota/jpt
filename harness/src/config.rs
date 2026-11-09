@@ -55,6 +55,8 @@ pub struct Server {
     /// GPUs per server (E10). The meter sums every GPU the server uses.
     #[serde(default = "one")]
     pub tensor_parallel_size: u32,
+    #[serde(default)]
+    pub exe: Option<String>,
 }
 
 fn one() -> u32 {

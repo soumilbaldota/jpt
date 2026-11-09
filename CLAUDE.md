@@ -126,7 +126,9 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
 
 ## Resume protocol (do this at the start of every session)
 
-1. `source scripts/env.sh`; read the last checkpoint below; `git log --oneline | head`.
+1. `source scripts/env.sh`; read the last checkpoint below; `git log --oneline | head`;
+   `git fetch --all && git branch -r` (work also happens on other machines/branches, e.g.
+   `origin/a100-experiments` from a standalone A100 VM; see CP14).
 2. `squeue -u ssb2234 -n <jpt-*>`: what is running or queued. Tail `results/logs/slurm/*`.
 3. `harness/target/release/jpt status`: per (gpu, model, precision) runs done/expected, failed
    gates, claims (stale claims are re-claimable automatically).
@@ -396,3 +398,209 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
   - Compiled paper (`bash paper/build.sh`): 12 pages, 0 LaTeX warnings, 0 undefined references, 0 overfull boxes.
   - Rendered preview pages (`paper/preview/page01.png`..`page12.png`).
 * Next: commit changes; optional Drive backup update (`bash scripts/backup_drive.sh`).
+
+### 2026-11-06 — CP14: E12 incomplete (resubmitted); A100 branch results noted here
+* Commit 98c6f7d (2026-10-30, not yet pushed) added **E12 model size** (`configs/e12_modelsize.yaml`: Qwen2.5
+  0.5B/1.5B/3B x {bf16, int4} x 5 batches x 2 phases x 3 reps; 8B points come from the main grid) and **E13
+  serving engine** (`configs/e13_framework.yaml`, HF backend `scripts/hf_serve`). The 30 Oct jobs
+  (`scripts/worker_e12.sbatch`, `burst` QOS, 4 h) all ended on time limits:
+  - E12 L40S: bf16 0.5B/1.5B/3B and int4 0.5B complete; int4 1.5B 25/30 (+1 run failing the 5% gate), int4 3B 21/30.
+  - E12 A6000 (13728806, ins094) and RTX PRO 6000 (13728816, ins046): **0 runs**. Every vLLM start failed:
+    A6000 always `Model architectures ['Qwen2ForCausalLM'] failed to be inspected` (~25 min per attempt);
+    RTX PRO 6000 once the same, then `Engine core initialization failed`. The L40S also hit the engine-core error once
+    per group and passed on retry, so it is intermittent, not GPU-specific. Root cause unknown: the harness
+    overwrites the vLLM log on each retry (`server.rs` `File::create`), and the subprocess stderr is not in the tail.
+  - E13: l40/l40s 0.5B complete, 1.5B 2-3/30; rtxpro6000 0.5B 29/30 (the HF backend runs on that node).
+  - **Paper is ahead of the data**: `sections/results_e12.tex` + `tables/modelsize.tex` (98c6f7d) were written on the
+    partial L40S data. Recheck every E12 claim (esp. "INT4 gain grows with size", which leans on 3B INT4) after completion.
+  - All 166 E12 runs used harness binary 5423d04ea1d1 (commit 85dba01, dirty = the uncommitted E12 code); the binary
+    is unchanged now, so new E12 runs are like for like. Do not rebuild the harness until E12 is done.
+* **A100 (branch `origin/a100-experiments`, head cea577b; runs on a standalone VM; A100 work stopped for now, the
+  remaining sweeps run there later).** NVIDIA A100-SXM4-40GB, 400 W cap, driver 580.82.07 (CUDA 13.0), container
+  host (`/content/jpt`, Colab-style), harness binary ec67b65e3ce4 (built on the VM; all A100 runs). vLLM 0.30.0+cu129,
+  torch 2.13.0+cu129 as on Insomnia, but transformers 5.22.0/5.22.1 (Insomnia 5.19.0). Raw data is only in
+  `results/backups/a100_snapshot_latest.tar.gz` on that branch (snapshot 2026-10-30 20:59); **not unpacked into main's results/**.
+  - Done on the A100: E0 sensor (`results/sensor/a100/`, update period 100 ms, 10-90% rise 0.2 s; counter-polling test
+    not run); E3 180/180; E5 int4-kv16 60/60; E6 bf16-mem24 36/36 (max batch Granite 10, Llama 13); E8 12 runs
+    (Granite BF16, rep 0 only). 288 runs, 0 invalid, max |trace/counter| 2.61%. Granite BF16 batch 64 -> capacity point 61
+    (40 GB card). E7 failed at start (missing `cache/prompts/granite-3.3-8b_wikitext_2048x128_s0.u32` on the VM);
+    E9, E4 accuracy, E12, E13 not run.
+  - Results (mean over 3 reps, A100 / A6000): decode BF16 0.48-0.61x, FP8 0.51-0.69x, INT4 0.59-0.80x;
+    prefill 0.61-0.78x. A100 / L40S: decode BF16 0.55-0.65x, INT4 0.74-0.96x; prefill BF16 0.83-1.00x but
+    FP8/INT4 prefill 1.20-1.60x (A100 has no FP8 tensor cores; L40S does). Including the A100 would raise the GPU
+    factor well above the paper's 1.19x and change the Shapley split; the paper does not include it yet.
+  - Before the A100 enters the analysis: (a) its INT4 checkpoints were re-quantized on the VM (GPTQ calibration in
+    `results/logs/quant_*_int4.log` of the tarball), so compare SHA-256 with `models/MANIFEST_checkpoints.json` or state
+    it; (b) state the transformers version difference and the non-Insomnia host; (c) the tarball in git bypasses rule 7
+    (unpack to `results/` on the analysis machine, do not merge the tarball into main).
+* Submitted 2026-11-06 (`-p short --qos=h012 --time=12:00:00`, overriding the script's burst/4 h): E12 L40S workers
+  13822280-81; diagnostic `jpt-debug` jobs 13822278 (A6000), 13822279 (R6000) (one-off script copied to
+  `results/logs/slurm/debug_vllm.sbatch.txt`; inspects Qwen2ForCausalLM with the subprocess stderr, then one full
+  `vllm serve` start with its own log `results/logs/debug_vllm__qwen2.5-0.5b__<job>.log`). Not measurements.
+* Next: (1) read the debug output, fix the A6000 vLLM start, then submit A6000 E12 workers (6 groups, ~1.5 h each);
+  (2) when L40S + A6000 E12 are complete: `jpt.analyze`, `jpt.paper`, recheck `results_e12.tex`, build, render pages;
+  (3) E13 1.5B groups (not yet resubmitted); (4) A100: unpack + provenance checks above, later sweeps on the VM.
+
+### 2026-11-06 18:00 — CP14b: vLLM start diagnosis; A6000 E12 workers submitted
+* Diagnostic 13822278 (A6000, ins086): Qwen2ForCausalLM inspection OK (vLLM import 235 s from GPFS), `vllm serve`
+  healthy after 251 s. So the 30 Oct A6000 failures were confined to ins094 that evening (all 6 attempts; cause not
+  recorded). The E12 A6000 workers exclude ins094 as a precaution (`--exclude=ins082,ins058,ins094`).
+* Diagnostic 13822279 (RTX PRO 6000, ins046): reproducible **segfault in `cuModuleLoad`** while the EngineCore loads
+  a Triton/Inductor-compiled kernel during torch.compile (log `results/logs/debug_vllm__qwen2.5-0.5b__13822279.log`).
+  Blackwell sm120 + Triton 3.7.1 + driver 575.57 (CUDA 12.9); not model-specific. vLLM has never run on this card
+  here (the main grid never got a node), so E12 on it would have no 8B counterpart: **E12 = L40S + A6000 only**.
+  A fix would mean e.g. `TRITON_PTXAS_PATH` to a CUDA 12.9 ptxas, or eager mode (different kernels, not like for like).
+* Submitted: E12 A6000 workers 13822538-41 (`-p short --qos=h012 --time=12:00:00 --constraint=A6000
+  --exclude=ins082,ins058,ins094 scripts/worker_e12.sbatch`); L40S 13822280-81 still pending.
+* Next: as in CP14 (when E12 is complete: analyze, paper, recheck results_e12.tex, build, render, commit).
+
+### 2026-11-06 21:50 — CP14c: the "start failures" are startup timeouts; E12 timeout raised to 3600 s
+* L40S workers 13822280 (ins057; finished 1.5B INT4, exited) and 13822281 (ins061; 3B INT4 at r2, 24/30) needed 4-5
+  attempts per vLLM start; the successful starts took 1489 s and 1369 s (limit 1500 s). Timeline of a good start:
+  CLI import 8.5 min before the banner, 9.5 min to EngineCore (inspection subprocess + EngineCore re-import vLLM),
+  then load+compile+graphs 4.5 min. So the "Qwen2ForCausalLM failed to be inspected" / "Engine core initialization
+  failed" / cv2 / transformers import tails were the harness killing a slow start at 1500 s (each failed attempt
+  lasted ~25 min), not model or GPU faults (the RTX PRO 6000 segfault, CP14b, is a separate real fault).
+  The 251 s start in diagnostic 13822278 was a quiet-GPFS moment. Fix: `server.startup_timeout_s: 3600` in
+  `configs/e12_modelsize.yaml` (startup only; not part of run ids or measurements; picked up by the pending A6000
+  workers 13822538-41 when they start).
+* **Trace/counter at prefill batch 1 on Qwen2.5-1.5B (L40S):** all 6 reps (bf16 + int4) at 2.1-6.3%; int4 r1 (6.28%)
+  and r2 (5.94%) fail the 5% gate and are excluded (rule 3; not rerun: systematic). Requests are ~20 ms power pulses
+  that the 100 ms trace aliases; the counter (Zeus, headline) is unaffected. That cell has 1 valid rep (r0).
+  The E12 paper text must state this exclusion.
+* Next: as in CP14.
+
+### 2026-11-07 03:00 — CP15: E12 COMPLETE on A6000 + L40S; paper rebuilt; E13 held out of the paper
+* The last E12 group (A6000 Qwen2.5-0.5B BF16) had 6 failure records from ins094 (30 Oct), so the worker refused it
+  (`worker.rs`: >= 6 failures). `scripts/grid_group.sbatch <gpu> <config> <model> <prec>` runs one named group with
+  `jpt grid` and the same board fingerprint (failure records kept): job 13825566 (ins093), 30/30 runs in 74 min.
+  Slurm shows FAILED 0:13 after "complete" = SIGPIPE at exit, harmless (as for the workers).
+* `jpt status --config configs/e12_modelsize.yaml`: all 12 groups complete (6 A6000 + 6 L40S), 360 runs, 2 excluded
+  (L40S Qwen2.5-1.5B INT4 prefill b1 r1/r2, CP14c). A6000 max |trace/counter| 0.82%. One harness binary 5423d04ea1d1.
+* E12 results (decode J/token; `results/analysis/ext/e12_modelsize.csv`, `paper/tables/modelsize.tex`):
+  INT4 gain at b1 rises with size on both GPUs: A6000 1.41 / 2.00 / 2.18 / 2.67-2.87 (0.5B / 1.5B / 3B / 8B), L40S
+  1.43 / 2.23 / 2.49 / 2.96-3.00; at b64 A6000 1.12 -> 1.63-1.70, L40S 1.28 -> 1.86-1.88. Power-law exponent of BF16
+  J/token vs params: A6000 0.87 (b1) / 0.83 (b64), L40S 0.92 / 0.91. BF16 batch gain 1->64: 23-30x, non-monotonic in
+  size (peaks at 3B on both). MoE / Qwen2.5-3B INT4: 1.15-1.16x at b1, 2.4-2.8x at b64.
+* Paper: every E12 sentence rechecked against the final macros. Fixed: the exclusion explanation (request length
+  alone does not explain the L40S 1.5B prefill gap: 0.5B prefill requests are shorter, 10 ms vs 20 ms, and agree
+  within 0.3%; trace > counter in all 6 reps); method provenance sentence (now E7-E13, 1{,}962 runs, 2 binaries,
+  and it names the one harness edit in the dirty E12/E13 tree: optional `server.exe`, used only by E13);
+  "Five further experiments" -> workload (E7-E11), model size (E12), engine (E13).
+* **E13 held out of the paper** (`HOLD = {"Framework"}` in `src/jpt/paper.py`): with this analysis run all E13 macros
+  existed, so `\ReadyFramework` would have shown `results_e13.tex` and the abstract clause for the first time. Their text
+  contradicts the macros (claims batching "invariance" / "replicates the exact batch amortization curves ... within
+  4-100%" while the HF batch 1->16 gain is 1x vs vLLM 24x; HF/vLLM J/token 1.5-65x), and E13 1.5B groups are incomplete.
+  The E13 sentences in intro, discussion ("neither artifacts of vLLM ... fundamental properties of GPU memory
+  hierarchies") are now inside `\ifdefined\ReadyFramework`; method says E13 is not complete. Nothing was deleted.
+  To show E13: finish its groups, rewrite results_e13.tex + those clauses against the macros, remove "Framework" from HOLD.
+* Build: `pdflatex` is NOT installed on the login nodes (2402-login-001/002); it is on compute nodes (/usr/bin, TeX
+  Live 2020). `bash paper/build.sh` runs the analysis and then stops at pdflatex on a login node; run the LaTeX passes with
+  `srun -A edu -p short --qos=h012 -c 2 --mem=4G -t 15 --exclude=ins082,ins058 bash -c 'cd paper && pdflatex ... '`
+  (same four commands as build.sh). Result: 14 pages, 0 undefined refs, 0 overfull boxes; pages rendered and checked.
+* Not touched (flag for a human): Fig. 7 (E10 TP) has a clipped legend; the A100 branch data is still not in the analysis.
+* Next: (1) E13: resubmit 1.5B groups (`configs/e13_framework.yaml`; stale claims from 13728805/07/18 are re-claimable),
+  then rewrite its text as above; (2) A100 (CP14 provenance checks, sweeps on the VM later); (3) Drive backup
+  (`bash scripts/backup_drive.sh`) now that E12 raw data is final; (4) human: verify the Q2 published figures.
+
+### 2026-11-07 15:30 — CP16: E13 redesigned (vLLM vs SGLang vs llama.cpp); 12 groups queued
+* User (2026-11-07): "I would like 3 serving engines, llama.cpp, vLLM, SGLang". The HF-backend E13 (configs/e13_framework.yaml)
+  is retired: its runs stay in results/raw (exp e13, precision bf16) but are not analysed; its generated outputs were removed.
+* Design (`configs/e13_engines.yaml`, exp e13): main-grid workload, batches, phases, 3 reps; BF16, same weights; models
+  Qwen2.5-0.5B, Qwen2.5-1.5B, Llama-3-8B; GPUs A6000 + L40S. Engines are precision keys `bf16-sglang`, `bf16-llamacpp`
+  (run ids distinct from the HF runs). vLLM = E12 runs (Qwen2.5) and main grid (Llama-3-8B), same GPUs. 12 groups.
+  Harness binary unchanged (5423d04ea1d1): `server.exe: scripts/engine_serve` maps the vLLM-style args to each engine
+  (context per request 2176, 64 seqs, prefill budget, mem fraction, no prefix cache, seed; unknown args = error).
+* SGLang: `.venv-sglang` (`bash scripts/setup_python.sh sglang`), **0.5.19** = last release with CUDA 12.9 kernels
+  (sglang-kernel 0.4.6.post1+cu129 from GitHub; PyPI kernels >= 0.4.7 link libcudart.so.13, need driver >= 580). Same torch
+  2.13.0+cu129 / FlashInfer 0.6.18.post1 (+ cu129 AOT cache) as the vLLM venv; overrides in `envs/sglang-overrides.txt`
+  (cuda-python 12.9, torchvision 0.28.0+cu129: 0.29.2 broke the import with "torchvision::nms does not exist").
+  Default attention backend on sm86/89 = FlashInfer. Import verified on an A6000 node; not yet run on a GPU.
+* llama.cpp: tag **b12189**, `scripts/build_llamacpp.sh` (static, sm86;89) with the A6000 nodes' system CUDA 12.9 toolkit
+  (`cuda/12.3` module points to a toolkit missing on most nodes; pip nvcc wheels ship only ptxas; build with CPUs only on an
+  A6000 node: `srun ... --constraint=A6000` without --gres). Runtime cudart/cuBLAS 12.9 from the serve venv (LD_LIBRARY_PATH in
+  engine_serve). cpp-httplib keep-alive raised to 1 h, no per-connection cap (smoke: every batch-64 run lost a request,
+  "error sending request", on keep-alive connections the server was closing after 5 s; uvicorn has no request cap).
+  Flags: `-np 64 -c 64*2176` (per-slot KV, 2304 tokens after llama.cpp's padding), `-ngl 999 --fit off --no-cache-prompt
+  --cache-ram 0`. BF16 GGUFs: `scripts/convert_gguf.sh` (llama.cpp's converter in `.venv-gguf`), `cache/gguf/`, SHA-256 in
+  `models/MANIFEST_gguf.json`.
+* Smoke tests (`cache/smoke_e13/`, not results/): A6000 llama.cpp b1 OK (exact token counts, so no extra BOS on Llama-3;
+  Llama-3-8B decode b1 6.95 J/tok = vLLM's 6.95; Qwen2.5-0.5B b1 0.72 vs vLLM 0.63; b64 0.115 vs 0.027 at only 104 W) before the
+  keep-alive fix. **ins091 (A6000): NVML energy counter returns NOT_READY (code 27)**; excluded in worker_e13.sbatch.
+* Slurm: priority = fair-share only (QoS/partition factors are 0; short and burst share nodes and tier). A6000 is the most
+  contested GPU. Queued 2026-11-07 15:00 on `burst --time=04:00:00` (jobs requeue on time limit): workers 13832436-38
+  (A6000 sglang), 13832439-41 (A6000 llamacpp), 13832442-44 (L40S sglang), 13832445-47 (L40S llamacpp), each
+  `--precisions <engine>`; A6000 smoke 13831744 (sglang), 13831927 (llamacpp). Estimates: L40S 18:27 Nov 7 to 02:25 Nov 8;
+  A6000 Nov 9-10.
+* E13 paper section stays on HOLD (`HOLD` in `src/jpt/paper.py`); analysis already rewritten (`engines_table`, `plot_engines`,
+  `paper_ext.framework` -> `\Engine*` macros, `tables/engines.tex`); `results_e13.tex` text still the old HF text: rewrite it
+  against the macros, then remove "Framework" from HOLD.
+* Next: (1) `jpt status --config configs/e13_engines.yaml`; read `results/logs/slurm/jpt-e13_*.out` (batch-64 runs, token counts,
+  trace/counter); failures in `results/logs/failures/e13__*`; (2) if an engine fails systematically, cancel its workers, fix,
+  resubmit; (3) when the L40S groups are done: analyze, look at the figure, write results_e13.tex (or L40S only if the A6000
+  is still queued); (4) A100 and Q2 verification as before.
+
+### 2026-11-08 04:00 — CP17: SGLang + ablation complete; llama.cpp prefill hang = scheduler starvation, fixed; workers queued
+* **SGLang complete** (6 groups x 30, A6000 + L40S x Qwen2.5-0.5B/1.5B/Llama-3-8B, 0 excluded). Decode J/token within
+  0.960-1.00x of vLLM up to batch 28; at batch 64 0.5B 1.35x (A6000) / 1.44x (L40S), 1.5B 1.17x / 1.02x, 8B 1.00x / 0.970x.
+  Cause: SGLang's default decode CUDA graphs stop at batch 32 on 35-60 GB cards. **Ablation complete**
+  (`configs/e13_sglang_graphs.yaml`, key `bf16-sglang-cg64`, decode b64, 3 reps, 6 cells; A6000 job 13833864 shows FAILED =
+  SIGPIPE after "worker done"): graphs to 64 -> 0.939-1.01x of vLLM, gain 1.01-1.42x. Prefill SGLang/vLLM 1.01-1.24 at b1,
+  0.944-1.05 from b4.
+* **llama.cpp prefill batch 64 never finished**, with both HTTP patches. Server log (quick tests 13835187 L40S, 13835188 A6000,
+  `cache/smoke_e13/quick64_*`): 61-63 slots stuck "processing" for the whole 20 min while slots 0-2 served ~52-68K requests.
+  `update_slots` fills the logical batch (-b, default 2048 = two 1,024-token prompts) in slot-index order, and freed low-index
+  slots are refilled first by the closed loop -> starvation. Not the HTTP patch (the earlier "2-3 in flight" diagnosis was this).
+  Fix: `engine_serve --llamacpp-batch-size N` -> `-b N`; new key **`bf16-llamacpp-fullbatch`** (-b 139264 = 64 x 2176 = KV size);
+  physical batch unchanged. The 14 `bf16-llamacpp` runs (two builds: b60bbb return-true patch; none from bacf850a) are kept, not
+  analysed (`extensions.ENGINE_OF`; provenance.csv `analysed=False`; macros `\NEngineRetiredLlamacpp`, `\NEngineRetiredHf` = 99 HF runs).
+* Build in use: llama-server sha256 bacf850a (Connection: close patch, no OpenSSL), commit 7b1518b. Decode b64 passes on both GPUs.
+* llama.cpp decode is host-bound at high batch (retired runs: 0.5B A6000 990 tok/s at b16, 1,100 at b64; quick test L40S b64 at
+  100 W vs 88 W idle). Diagnostic 13835508 (`cache/smoke_e13/diag_bs.*`): decode b64 with CPU (default) vs GPU
+  (`--backend-sampling`, experimental) sampling on one node. Use it only to explain, not as a result, unless rerun as an ablation.
+* Queued: quick tests 13835469 (L40S), 13835470 (A6000) for the new key (prefill + decode b64, 20 min cap); workers
+  13835471-73 (L40S), 13835474-76 (A6000), `-p short --qos=h012 --time=08:00:00 scripts/worker_e13.sbatch --precisions
+  bf16-llamacpp-fullbatch`. **If a quick test hangs in prefill, scancel the workers.**
+* Paper: method E13 paragraph rewritten (engines, mappings, both llama.cpp deviations, retired runs); results_e13.tex rewritten
+  for SGLang + ablation (llama.cpp paragraph still to write); "Framework" still in HOLD.
+* Next: (1) quick-test + diagnostic results; (2) when the 6 llama.cpp groups are complete: analyze, paper, write the llama.cpp
+  paragraph + abstract/intro/discussion clauses (inside `\ifdefined\ReadyFramework`; current clauses are the old HF claims and must
+  be rewritten), remove "Framework" from HOLD, build via srun pdflatex, render, README, commit.
+
+### 2026-11-08 10:15 — CP18: E13 COMPLETE (vLLM vs SGLang vs llama.cpp + two ablations); E13 in the paper
+* All E13 groups complete, 0 excluded (`jpt status --config configs/e13_engines.yaml` / `e13_sglang_graphs.yaml` /
+  `e13_llamacpp_sampling.yaml`): SGLang 180, llama.cpp (`bf16-llamacpp-fullbatch`) 180, SGLang graphs-to-64 18, llama.cpp
+  GPU sampling (`bf16-llamacpp-gpusampling`, decode b1/16/64) 54 = 432 analysed runs. Retired, kept, not analysed: 99 HF + 14
+  `bf16-llamacpp`. Quick tests 13835469/70 passed (prefill b64 ends with -b = KV size). Workers 13835471-76 (llama.cpp) and
+  13835689/90 (ablation) all "worker done"; Slurm FAILED 0:13 = SIGPIPE. One harness binary 5423d04ea1d1; llama-server bacf850a.
+* llama.cpp results (decode, vs vLLM same cell): b1 0.939-0.987x (8B), 1.05-1.39x (Qwen2.5); b64 1.21-1.32x (8B), 1.97-7.86x
+  (Qwen2.5); batch gain 4.19-20.8x (vLLM 23.1-28.3x). Qwen2.5 b64: 95-114 W (idle 69-92 W; vLLM 267-299 W), 594-1,082 tok/s
+  regardless of size (8B 737-798) = host-bound. 8B b16/b28: 0.80-0.98x vLLM's power, 0.45-0.51x its tok/s, 1.91-2.27x J.
+  Prefill 1.20-1.65x (b1), 1.24-2.21x (b>=4).
+* GPU-sampling ablation: Qwen2.5 J falls 1.39-3.47x at b64, 1.67-2.35x at b16 (most for 0.5B), to 1.42-2.27x vLLM; 8B 1.48-1.80x
+  at b16 (so the 8B mid-batch gap is partly host time although power is near vLLM's), <=1.07x at b64; batch gain 12.6-22.5x.
+* Paper: E13 un-held (`HOLD = set()` in src/jpt/paper.py). results_e13.tex: SGLang, llama.cpp, "What carries over" (batch gain
+  for 8B 20.4-27.7x across all three engines; for small models it needs an engine that keeps the GPU fed). Old "engine-invariant /
+  fundamental GPU memory hierarchy" claims in abstract, intro (v), discussion replaced by macro-backed statements. Method: both
+  ablations. New macros in paper_ext.framework (Small/Eightb ranges, power ratios, GPU-sampling per size); E13 table/macros keep
+  trailing zeros (15.0, 0.0200). Fig. 10 (E13) is page-wide 2x3 with plain tick labels; Fig. 7 (E10) legend no longer clipped and
+  the two models have distinct markers. Build: 15 pages, 0 undefined refs, 0 overfull boxes; pages rendered and checked.
+* Not touched: Table 9 (model size) still prints "0.02", "26x" (generic fmt drops trailing zeros); A100 branch data; Q2 human
+  verification; Drive backup of the final raw data (`bash scripts/backup_drive.sh`).
+* Next: (1) Drive backup; (2) A100 (CP14); (3) human: verify Q2 published figures.
+
+### 2026-11-09 — CP19: all experiments confirmed complete; midpoint progress report (one page)
+* `jpt status` on every config (main, e7..e13): every analysed group complete. Main grid 756 runs, 0 excluded;
+  E7 954, E8 195, E9 144, E10 90, E11 120 (0 excluded); E12 12/12 groups (2 excluded, CP14c); E13 SGLang +
+  llama.cpp-fullbatch 12/12 groups, cg64 + gpusampling ablations 6/6 each. Incomplete rows are only the retired
+  E13 keys (HF `bf16`, first-build `bf16-llamacpp`), kept and not analysed. No jobs since 2026-11-08 09:48.
+  Each `jpt status` reads all ~3,300 raw JSONs on GPFS (~1-2 min per config from the login node).
+* `literature/published_figures.csv`: all 21 rows are now `status=verified` (by ssb2234).
+* New `report/` (user request: one-page midpoint report, "taxonomy of approaches and first comparison results",
+  framed by datacenter power planning): `progress.tex` (numbers = `paper/generated.tex` macros),
+  `progress.bib` (NERC Jan 2025 incident review of the 10 Jul 2024 1,500 MW load loss; PJM Inside Lines
+  2026-08-11 on the 22 Jul 2026 ~3,800 MW event; IEA Energy and AI; HPCwire/TechInsights 98% share),
+  `progress_figure.py` -> `fig_levers.pdf`, `build.sh` (run via srun; pdflatex only on compute nodes).
+  No documented brownout has been caused by datacenter demand; the report cites load-loss near-misses instead.
+* Next: (1) A100 (CP14); (2) if wanted, carry the datacenter-power framing into paper/sections/intro.tex;
+  (3) Drive backup.

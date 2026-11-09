@@ -29,6 +29,7 @@ import argparse
 import itertools
 import json
 import math
+import os
 from pathlib import Path
 
 import numpy as np
@@ -58,31 +59,72 @@ def experiment_of(name: str) -> str:
 
 
 def load_runs(results: Path) -> pd.DataFrame:
-    """Every run (all experiments; `exp` = "grid" for the main grid, E5 and E6)."""
-    rows = []
-    for f in sorted((results / "raw").glob("*.json")):
-        if f.name.startswith("capacity__"):
+    """Every run (all experiments; `exp` = "grid" for the main grid, E5 and E6).
+    Uses an incremental disk cache to avoid GPFS lock contention across thousands of JSON files.
+    """
+    cache_path = results / "analysis" / "all_runs_cache.pkl"
+    raw_dir = results / "raw"
+    cached_df = None
+    known_files = set()
+    if cache_path.exists():
+        try:
+            cached_df = pd.read_pickle(cache_path)
+            if "_filename" in cached_df.columns:
+                known_files = set(cached_df["_filename"].dropna())
+        except Exception:
+            cached_df = None
+
+    new_rows = []
+    try:
+        entries = [e for e in os.scandir(raw_dir) if e.name.endswith(".json") and not e.name.startswith("capacity__")]
+    except FileNotFoundError:
+        entries = []
+
+    for entry in entries:
+        if entry.name in known_files:
             continue
-        d = json.loads(f.read_text())
-        row = {**d["spec"], **d["result"], **{k: v for k, v in d["energy"].items()}}
-        for k, v in d.get("vllm_metrics", {}).items():
-            row[f"vllm_{k}"] = v
-        srv = d.get("server", {})
-        row["max_batch_fits"] = srv.get("max_batch_fits")
-        prov = d.get("provenance", {})
-        row["vllm_version"] = prov.get("versions", {}).get("vllm")
-        row["gpu_name"] = prov.get("gpu_info", {}).get("name")
-        row["gpu_uuid"] = prov.get("gpu_info", {}).get("uuid")
-        row["host"] = prov.get("host", {}).get("hostname")
-        row["git_commit"] = prov.get("harness", {}).get("git_commit")
-        row["git_dirty"] = prov.get("harness", {}).get("git_dirty")
-        row["binary_sha256"] = prov.get("harness", {}).get("binary_sha256")
-        row["dirty_files"] = prov.get("harness", {}).get("dirty_files")
-        row["started_at"] = d.get("started_at")
-        rows.append(row)
-    df = pd.DataFrame(rows)
-    if df.empty:
-        return df
+        try:
+            with open(entry.path) as fp:
+                d = json.load(fp)
+            row = {**d.get("spec", {}), **d.get("result", {}), **d.get("energy", {})}
+            for k, v in d.get("vllm_metrics", {}).items():
+                row[f"vllm_{k}"] = v
+            srv = d.get("server", {})
+            row["max_batch_fits"] = srv.get("max_batch_fits")
+            prov = d.get("provenance", {})
+            row["vllm_version"] = prov.get("versions", {}).get("vllm")
+            row["gpu_name"] = prov.get("gpu_info", {}).get("name")
+            row["gpu_uuid"] = prov.get("gpu_info", {}).get("uuid")
+            row["host"] = prov.get("host", {}).get("hostname")
+            row["git_commit"] = prov.get("harness", {}).get("git_commit")
+            row["git_dirty"] = prov.get("harness", {}).get("git_dirty")
+            row["binary_sha256"] = prov.get("harness", {}).get("binary_sha256")
+            row["dirty_files"] = prov.get("harness", {}).get("dirty_files")
+            row["started_at"] = d.get("started_at")
+            row["_filename"] = entry.name
+            new_rows.append(row)
+        except Exception:
+            continue
+
+    if cached_df is not None and len(new_rows) == 0:
+        df = cached_df.copy()
+    elif cached_df is not None and len(new_rows) > 0:
+        new_df = pd.DataFrame(new_rows)
+        df = pd.concat([cached_df, new_df], ignore_index=True)
+        try:
+            df.to_pickle(cache_path)
+        except Exception:
+            pass
+    elif len(new_rows) > 0:
+        df = pd.DataFrame(new_rows)
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            df.to_pickle(cache_path)
+        except Exception:
+            pass
+    else:
+        return pd.DataFrame()
+
     df["exp"] = df["exp"].fillna("grid") if "exp" in df else "grid"
     ok_req = df["all_requests_ok"].fillna(True).astype(bool) if "all_requests_ok" in df else True
     df["valid"] = df["agreement_ok"].fillna(False).astype(bool) & ok_req & ~df["short_run"].fillna(False).astype(bool)

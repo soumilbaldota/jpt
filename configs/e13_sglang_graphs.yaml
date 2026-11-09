@@ -1,0 +1,19 @@
+# E13 ablation: SGLang decode CUDA graphs up to batch 64. SGLang 0.5.19 sizes its decode CUDA graphs by GPU
+# memory; on 35-60 GB cards (A6000, L40S) the largest captured batch is 32, so E13's batch-64 decode runs
+# without graphs (server logs: "Capture target decode CUDA graph ... bs=[1, 2, 4, 8, 12, 16, 24, 32]").
+# This config repeats only that cell (decode, batch 64, 3 reps) with graphs captured up to 64; everything else
+# is as in configs/e13_engines.yaml. Run ids carry the precision key bf16-sglang-cg64.
+base: e13_engines.yaml
+
+precisions:
+  bf16-sglang-cg64:
+    checkpoint: base
+    weight_bits: 16
+    kv_bits: 16
+    vllm_args: ["--engine", "sglang", "--dtype", "bfloat16", "--sglang-cuda-graph-max-bs", "64"]
+
+grid:
+  models: [qwen2.5-0.5b, qwen2.5-1.5b, llama-3-8b]
+  precisions: [bf16-sglang-cg64]
+  batches: [64]
+  phases: [decode]
