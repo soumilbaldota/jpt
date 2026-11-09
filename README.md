@@ -7,7 +7,7 @@ Separating hardware, precision and batching in LLM inference energy
 
 ## Current state
 
-_Updated 2026-11-08 (CP18; details in CLAUDE.md). Main grid and extensions E7–E13 COMPLETE (main grid + E7–E11: 2,259 runs valid, 0 excluded; E12: 360 runs, 2 excluded by the 5% rule; E13: 432 analysed runs, 0 excluded). A100 results (separate branch, paused) are noted below but not yet in the analysis._
+_Updated 2026-11-09 (CP19; details in CLAUDE.md). One-page midpoint progress report: `report/progress.pdf` (build: `report/build.sh`). Main grid and extensions E7–E13 COMPLETE (main grid + E7–E11: 2,259 runs valid, 0 excluded; E12: 360 runs, 2 excluded by the 5% rule; E13: 432 analysed runs, 0 excluded). A100 results (separate branch, paused) are noted below but not yet in the analysis._
 
 | stage | status |
 |---|---|

@@ -1,0 +1,133 @@
+% Midpoint progress report (one page): taxonomy of approaches + first comparison results.
+% Every measured number is a macro from ../paper/generated.tex (written by `python -m jpt.paper`);
+% the figure is drawn by report/progress_figure.py from results/analysis/summary.csv.
+% Build (pdflatex is only on compute nodes): see report/build.sh.
+\documentclass[10pt]{article}
+\usepackage[letterpaper,margin=0.5in,top=0.4in,bottom=0.4in]{geometry}
+\usepackage{times}
+\usepackage[T1]{fontenc}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{enumitem}
+\usepackage{multicol}
+\usepackage{xcolor}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+\setlength{\bibsep}{0pt}
+\renewcommand{\bibsection}{\noindent\textbf{References}\par\vspace{-3pt}}
+\setlist{nosep,leftmargin=1.1em}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\Jt}{J/token}
+\newcommand{\hd}[1]{\textbf{#1}\enspace}
+\input{../paper/generated.tex}
+\pagestyle{empty}
+
+\begin{document}
+
+\begin{center}
+{\large\bfseries Progress Report: Separating Sources of Energy Efficiency in LLM Inference}\\[1pt]
+{\small Soumil Baldota (ssb2234), Ansen Shia (as8008)\enspace$\cdot$\enspace Scaling LLMs, Fall 2026\enspace$\cdot$\enspace Midpoint report, November 2026}
+\end{center}
+\vspace{-8pt}
+
+\hd{Motivation: how much power will a datacenter's inference draw?}
+NVIDIA shipped 98\% of datacenter GPUs in 2023~\cite{hpcwire2024nvidia}, and datacenters used
+about 415\,TWh in 2024 (1.5\% of world electricity), heading for about 945\,TWh in
+2030~\cite{iea2025energyai}. This load already strains the grid. On 10~July 2024, a
+normally cleared 230\,kV fault in Northern Virginia made about 1{,}500\,MW of datacenter load
+switch to backup power at once. The grid had been planned for large generation losses, not for a
+load loss of that size, and operators had to switch out capacitor banks to bring the voltage back
+down~\cite{nerc2025loadloss,pjm2026loadtransfer}. A similar event followed on 17~February 2025, and on 22~July 2026
+about 3{,}800\,MW dropped out, cutting PJM's total load from 99{,}984 to
+96{,}205\,MW~\cite{pjm2026loadtransfer}. Neither the 2024 nor the 2026 event caused a blackout,
+but grids now plan for datacenter load as carefully as for a power plant. Sizing an NVIDIA-based
+site for inference needs two numbers per GPU: the power it draws while serving and the tokens it
+serves per joule. Planners use rated power (TDP) and published figures that change several levers
+at once. \textbf{We measure inference energy directly on single datacenter GPUs and separate the
+levers.} \textbf{Q1:} how much does energy per output token (\Jt) change with GPU type, precision
+and batch size, each with the other two fixed? \textbf{Q2:} are published figures for specialized
+accelerators within an order of magnitude of ours, and what explains the gaps?
+
+\hd{Taxonomy of approaches.} In decode, every generated token re-reads the model weights and the
+KV cache from off-chip memory. The levers differ in which part of that data movement they remove.\\[2pt]
+{\footnotesize\setlength{\tabcolsep}{3.5pt}\renewcommand{\arraystretch}{1.05}%
+\begin{tabularx}{\textwidth}{@{}L{2.0cm}L{4.05cm}YL{4.45cm}@{}}
+\toprule
+Lever & Mechanism & Approaches in the literature & Measured in this project \\
+\midrule
+Batching & One weight read serves $B$ tokens & Continuous batching (vLLM~\cite{kwon2023vllm}, SGLang); arrivals; latency caps & $B=1$--64; closed loop, Poisson \\
+Precision & Fewer bytes per weight & INT4 weight-only (GPTQ~\cite{frantar2023gptq}, AWQ~\cite{lin2024awq}); FP8 W8A8; low-bit KV & BF16, FP8, INT4 (+16-bit KV) \\
+GPU generation & Bandwidth, FP8 units, power cap & Ampere, Ada, Hopper, Blackwell & A6000 (Ampere); L40, L40S (Ada) \\
+On-chip memory & Weights and KV kept in SRAM & NorthPole~\cite{appuswamy2024northpole,debole2025northpole}, WSE-2~\cite{he2025waferllm}, Groq~\cite{bitar2026ship}, TPU~v4~\cite{jouppi2023tpuv4} & Published figures only (Q2) \\
+Model, system & Fewer active parameters; split work & Model size, MoE, tensor parallel, engine & 0.5--8B, 30B MoE, TP=2, 3 engines \\
+\midrule
+\emph{Boundary} & What the joules include & Chip; card (measured or TDP); server; site & Card, measured (Zeus~\cite{you2023zeus}) \\
+\bottomrule
+\end{tabularx}}
+
+\hd{Setup.} Granite-3.3-8B and Llama-3-8B on vLLM; 1{,}024-token prompts, exactly 1{,}024 output
+tokens; 3 repetitions of $\ge$120\,s windows. A run counts only if energy counter and power trace
+agree within 5\%: \NValid{} runs, \NExcluded{} excluded, \GpuHours{} GPU-hours.
+
+\begin{minipage}[t]{0.605\textwidth}\vspace{0pt}\raggedright
+\hd{First comparison results (Q1).}
+\begin{itemize}
+\item \textbf{Batching dominates:} batch 1$\to$64 cuts \Jt{} by \BatchOneToSixtyFourMedian$\times$
+(median; \BatchOneToSixtyFourMin--\BatchOneToSixtyFourMax$\times$).
+\item \textbf{Precision is second:} worst/best \PrecisionAllMedian$\times$
+(\PrecisionAllMin--\PrecisionAllMax$\times$). The gain shrinks as batch grows: INT4
+\IntFourGainBOneMedian$\times$ at batch~1 vs.\ \IntFourGainBSixFourMedian$\times$ at 64, FP8
+\FpEightGainBOneMedian$\times$ vs.\ \FpEightGainBSixFourMedian$\times$. FP8 lowers prefill
+energy only with FP8 tensor cores (FP8/BF16 \PrefillFpEightRatioASixZeroZeroZero{} on the A6000,
+\PrefillFpEightRatioLFourZero--\PrefillFpEightRatioLFourZeros{} on Ada). Accuracy change vs.\ BF16:
+INT4 $\AccDeltaIntFourMin$ to $\AccDeltaIntFourMax$ points, FP8 $\AccDeltaFpEightMin$ to
+$\AccDeltaFpEightMax$.
+\item \textbf{GPU generation is smallest:} \GpuAllMedian$\times$ (\GpuAllMin--\GpuAllMax$\times$).
+\item \textbf{Shapley split} of the \ShapTopTotal$\times$ gap from A6000$\cdot$BF16$\cdot$batch~1 to
+\ShapTopTarget{} (\ShapTopModel): batch \ShapTopBatchSharePct\%, precision
+\ShapTopPrecisionSharePct\%, GPU \ShapTopGpuSharePct\% (main-effects $R^2=\MainEffectsRTwo$).
+\item \textbf{For power planning:} the A6000 draws
+\TdpASixZeroZeroZeroFracMinPct--\TdpASixZeroZeroZeroFracMaxPct\% of its rated power in every decode
+cell, the L40S only \TdpLFourZerosFracMinPct--\TdpLFourZerosFracMaxPct\%. Sizing by TDP is exact for
+the A6000 and overstates the L40S by up to \TdpLFourZerosOverstateMax$\times$. Tokens per joule,
+and so tokens served from a fixed power budget, span \ShapTopTotal$\times$ across the two
+configurations above.
+\item \textbf{Sensor caveat:} polling NVML's energy counter makes it under-report on the A6000
+(\CounterPollAbsOneZeroZeroms\% at 100\,ms, \CounterPollAbsOnems\% at 1\,ms), so we read it only at
+window edges.
+\end{itemize}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.375\textwidth}\vspace{4pt}
+\includegraphics[width=\linewidth]{fig_levers.pdf}\\[-1pt]
+{\footnotesize\textbf{Fig.~1.} Llama-3-8B decode \Jt{} (log--log, mean of 3 repetitions): batch
+(x-axis), precision (colour) and GPU (line style) in one plot. The L40 is within a few percent of
+the L40S.\par}
+\end{minipage}
+
+\hd{Q2: published figures.} All \QTwoNRows{} convertible published figures lie within a factor of
+$10^{\QTwoMaxOrders}$ of our closest cell, and the gaps follow model size, batch and boundary
+rather than architecture alone. WaferLLM's WSE-2 at batch~1 (\QTwoWaferOneOneWseTwoDecodePub\,\Jt{},
+derived from an A100-TDP assumption) is close to our batch-1 decode-only cells
+(\QTwoWaferOneOneWseTwoDecodeOursMin--\QTwoWaferOneOneWseTwoDecodeOursMax). The NorthPole rack (same
+Granite model, batch~28, \emph{server} boundary) reports \QTwoNpOneZeroServerPub\,\Jt{} against our
+card-level \QTwoNpOneZeroServerOursMin--\QTwoNpOneZeroServerOursMax; its advantage there is latency
+(2.8\,ms vs.\ our \TpotNpPointMinMs--\TpotNpPointMaxMs\,ms per token), not energy.
+
+\hd{Status and next steps.} The main grid and extensions E7--E13 (context to 64K, output length,
+Poisson arrivals, TP=2, MoE, model size, three engines; \NExtRuns{} more runs) are complete. Next:
+add the A100 runs, relate card power to rack and site power (host and cooling lie outside our
+boundary), and write the final paper.
+
+\setlength{\multicolsep}{3pt}\setlength{\columnsep}{14pt}
+{\scriptsize\setlength{\topsep}{0pt}\setlength{\partopsep}{0pt}\begin{multicols}{2}
+\bibliographystyle{abbrvnat}
+\bibliography{progress,../paper/refs}
+\end{multicols}}
+
+\end{document}

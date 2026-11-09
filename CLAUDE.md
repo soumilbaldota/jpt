@@ -588,3 +588,19 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
 * Not touched: Table 9 (model size) still prints "0.02", "26x" (generic fmt drops trailing zeros); A100 branch data; Q2 human
   verification; Drive backup of the final raw data (`bash scripts/backup_drive.sh`).
 * Next: (1) Drive backup; (2) A100 (CP14); (3) human: verify Q2 published figures.
+
+### 2026-11-09 — CP19: all experiments confirmed complete; midpoint progress report (one page)
+* `jpt status` on every config (main, e7..e13): every analysed group complete. Main grid 756 runs, 0 excluded;
+  E7 954, E8 195, E9 144, E10 90, E11 120 (0 excluded); E12 12/12 groups (2 excluded, CP14c); E13 SGLang +
+  llama.cpp-fullbatch 12/12 groups, cg64 + gpusampling ablations 6/6 each. Incomplete rows are only the retired
+  E13 keys (HF `bf16`, first-build `bf16-llamacpp`), kept and not analysed. No jobs since 2026-11-08 09:48.
+  Each `jpt status` reads all ~3,300 raw JSONs on GPFS (~1-2 min per config from the login node).
+* `literature/published_figures.csv`: all 21 rows are now `status=verified` (by ssb2234).
+* New `report/` (user request: one-page midpoint report, "taxonomy of approaches and first comparison results",
+  framed by datacenter power planning): `progress.tex` (numbers = `paper/generated.tex` macros),
+  `progress.bib` (NERC Jan 2025 incident review of the 10 Jul 2024 1,500 MW load loss; PJM Inside Lines
+  2026-08-11 on the 22 Jul 2026 ~3,800 MW event; IEA Energy and AI; HPCwire/TechInsights 98% share),
+  `progress_figure.py` -> `fig_levers.pdf`, `build.sh` (run via srun; pdflatex only on compute nodes).
+  No documented brownout has been caused by datacenter demand; the report cites load-loss near-misses instead.
+* Next: (1) A100 (CP14); (2) if wanted, carry the datacenter-power framing into paper/sections/intro.tex;
+  (3) Drive backup.
