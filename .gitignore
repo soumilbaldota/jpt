@@ -31,3 +31,8 @@ paper/build_final.log
 
 # analysis caches (rebuilt from results/raw)
 results/analysis/*_cache.pkl
+report/*.aux
+report/*.log
+report/*.bbl
+report/*.blg
+report/*.out
