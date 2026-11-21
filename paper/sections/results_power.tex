@@ -2,12 +2,13 @@
 \label{sec:power}
 % Every number is a \Pow* macro (jpt.power_dynamics -> jpt.paper_ext.power). This section is on HOLD in
 % src/jpt/paper.py until the text has been checked against the Insomnia traces (written on the A100 snapshot).
-Average \Jt{} sets how much energy a deployment needs. A grid operator also needs to know how fast and
-how far its draw moves. Every run's 100\,ms trace covers 15\,s of idle with the model loaded, the warmup,
-the measured window and 5\,s of cooldown, so we read these dynamics from the \PowNRuns{} valid runs
-without new measurements (Fig.~\ref{fig:powertraces}, Table~\ref{tab:power}). The power reading itself
-needs \PowSensorRiseMin--\PowSensorRiseMax\,s to reach 90\% of a step (Table~\ref{tab:sensor}), so
-we compute swings on 1\,s means and treat every rise and drop time as an upper bound.
+Average \Jt{} tells an operator how much energy a deployment needs. A grid operator also needs
+to know how fast and how far the draw moves. Every run's 100\,ms trace covers 15\,s of idle with
+the model loaded, the warmup, the measured window and 5\,s of cooldown, so we can read these
+dynamics from the \PowNRuns{} valid runs without new measurements (Fig.~\ref{fig:powertraces},
+Table~\ref{tab:power}). The power reading itself needs \PowSensorRiseMin--\PowSensorRiseMax\,s to
+reach 90\% of a step (Table~\ref{tab:sensor}), so we compute swings on 1\,s means and treat
+every rise and drop time as an upper bound.
 
 \begin{figure*}[t]\centering
 \IfFileExists{figures/power_traces.png}{\includegraphics[width=\textwidth]{figures/power_traces.png}}{}
@@ -16,32 +17,37 @@ warmup, the measured window and the cooldown. Dashed: idle power before the run;
 \label{fig:powertraces}
 \end{figure*}
 
-\paragraph{Steps.} Starting a workload moves a board from idle to \PowStepOnMinPct--\PowStepOnMaxPct\% of TDP
-above idle. Power reaches 80\% of that step within \PowRiseMax\,s of the first request. When the last
-request ends, 80\% of the drop takes at most \PowFallMax\,s. The board then needs
-\PowSettleMedianMin--\PowSettleMedianMax\,s (median per GPU) to settle at its idle floor. That floor is
-\PowPostPreMin--\PowPostPreMax$\times$ the idle power before the run. All these times are at or below the sensor's
-own response time, so at this resolution the step is instantaneous. For scale, 10{,}000 boards entering
-batch-64 decode at once add \PowFleetMWMin--\PowFleetMWMax\,MW of GPU board power within about a second,
-before host and facility overhead (Sec.~\ref{sec:discussion}).
+\paragraph{Steps.} Starting a workload moves a board from idle to
+\PowStepOnMinPct--\PowStepOnMaxPct\% of TDP above idle. Power reaches 80\% of that step within
+\PowRiseMax\,s of the first request. When the last request ends, 80\% of the drop takes at most
+\PowFallMax\,s. The board then needs \PowSettleMedianMin--\PowSettleMedianMax\,s (median per GPU)
+to settle at its idle floor, which is \PowPostPreMin--\PowPostPreMax$\times$ the idle power before
+the run. All these times are at or below the sensor's own response time, so at this resolution
+the step is instantaneous. For scale, 10{,}000 boards entering batch-64 decode at once add
+\PowFleetMWMin--\PowFleetMWMax\,MW of GPU board power within about a second, before host and
+facility overhead (Sec.~\ref{sec:discussion}).
 
-\paragraph{Swings under load.} Table~\ref{tab:power} gives the largest change between consecutive 1\,s means
-within a measured window. Decode at batch~1 is steady (\PowDecodeBOneSwingMinPct--\PowDecodeBOneSwingMaxPct\% of
-TDP). Batched decode swings more: up to \PowDecodePeakSwingMinPct--\PowDecodePeakSwingMaxPct\% of TDP at batch
-\PowDecodePeakBatches{} (the per-GPU maximum). In our closed loop every request in a wave has the same length, so the
-waves stay synchronized. Each wave starts with a prefill burst near TDP and then drops to the decode level
-(Fig.~\ref{fig:powertraces}). Prefill swings by \PowPrefillBOneSwingMinPct--\PowPrefillBOneSwingMaxPct\% of TDP at
-batch~1 and \PowPrefillBSixFourSwingMinPct--\PowPrefillBSixFourSwingMaxPct\% at batch~64. With Poisson arrivals (E9) the
-largest 1\,s swing is \PowOpenLowSwingMinPct--\PowOpenLowSwingMaxPct\% of TDP at \PowOpenLowLoad{} of capacity and
-\PowOpenHighSwingMinPct--\PowOpenHighSwingMaxPct\% at \PowOpenHighLoad{} (Fig.~\ref{fig:powerswing}).
+\paragraph{Swings under load.} Table~\ref{tab:power} gives the largest change between
+consecutive 1\,s means within a measured window. Decode at batch~1 is steady
+(\PowDecodeBOneSwingMinPct--\PowDecodeBOneSwingMaxPct\% of TDP). Batched decode swings more: up
+to \PowDecodePeakSwingMinPct--\PowDecodePeakSwingMaxPct\% of TDP at batch \PowDecodePeakBatches{}
+(the per-GPU maximum). In our closed loop every request in a wave has the same length, so the
+waves stay synchronized: each wave starts with a prefill burst near TDP and then drops to the
+decode level (Fig.~\ref{fig:powertraces}). Prefill swings by
+\PowPrefillBOneSwingMinPct--\PowPrefillBOneSwingMaxPct\% of TDP at batch~1 and
+\PowPrefillBSixFourSwingMinPct--\PowPrefillBSixFourSwingMaxPct\% at batch~64. With Poisson
+arrivals (E9) the largest 1\,s swing is \PowOpenLowSwingMinPct--\PowOpenLowSwingMaxPct\% of TDP
+at \PowOpenLowLoad{} of capacity and \PowOpenHighSwingMinPct--\PowOpenHighSwingMaxPct\% at
+\PowOpenHighLoad{} (Fig.~\ref{fig:powerswing}).
 
-\paragraph{Variability and time between output tokens.} Batching trades latency for energy, so we place the
-power variability of every decode cell against its time between output tokens (p50 TPOT;
-Fig.~\ref{fig:powertpot}). TPOT is \PowTpotMsBOneMin--\PowTpotMsBOneMax\,ms at batch~1 and
-\PowTpotMsBSixFourMin--\PowTpotMsBSixFourMax\,ms at batch~64, far below the sensor's response, so the
-figure compares runs, not individual tokens. The 1\,s coefficient of variation of board power is
-\PowTpotCvBOneMinPct--\PowTpotCvBOneMaxPct\% at batch~1, \PowTpotCvPeakMinPct--\PowTpotCvPeakMaxPct\% at batch
-\PowTpotPeakBatches{} (the batch with the highest median per GPU; TPOT \PowTpotMsPeakMin--\PowTpotMsPeakMax\,ms) and
+\paragraph{Variability and time between output tokens.} Batching trades latency for energy, so
+we place the power variability of every decode cell against its time between output tokens
+(p50 TPOT; Fig.~\ref{fig:powertpot}). TPOT is \PowTpotMsBOneMin--\PowTpotMsBOneMax\,ms at
+batch~1 and \PowTpotMsBSixFourMin--\PowTpotMsBSixFourMax\,ms at batch~64, far below the sensor's
+response, so the figure compares runs, not individual tokens. The 1\,s coefficient of variation
+of board power is \PowTpotCvBOneMinPct--\PowTpotCvBOneMaxPct\% at batch~1,
+\PowTpotCvPeakMinPct--\PowTpotCvPeakMaxPct\% at batch \PowTpotPeakBatches{} (the batch with the
+highest median per GPU; TPOT \PowTpotMsPeakMin--\PowTpotMsPeakMax\,ms) and
 \PowTpotCvBSixFourMinPct--\PowTpotCvBSixFourMaxPct\% at batch~64.
 
 \begin{figure*}[t]\centering
@@ -62,11 +68,12 @@ precisions; band: minimum to maximum.}
 
 \IfFileExists{tables/power.tex}{\input{tables/power}}{}
 
-For planning, these results mean three things. First, the large, fast movements are starts and stops, not normal serving:
-a board goes from idle to most of its TDP, and back, faster than its own sensor can resolve. Coordinated events
-therefore move a fleet's draw by nearly its full GPU power within about a second. Examples are a model rollout,
-a restart after failover, or traffic shifted between sites. Second, within steady serving the swings of one
-board are a fraction of TDP and depend on how requests are batched. Fluctuations that are independent across
-boards average out over a fleet, but swings that a scheduler synchronizes across boards do not. Third, the board
-power these figures measure excludes the host and the facility, which shift the absolute values but not the
-time scales.
+\paragraph{Implications for planning.} First, the large, fast movements are starts and stops,
+not normal serving. A board goes from idle to most of its TDP, and back, faster than its own
+sensor can resolve, so coordinated events move a fleet's draw by nearly its full GPU power
+within about a second. Examples are a model rollout, a restart after failover, or traffic
+shifted between sites. Second, within steady serving the swings of one board are a fraction of
+TDP and depend on how requests are batched. Fluctuations that are independent across boards
+average out over a fleet; swings that a scheduler synchronizes across boards do not. Third, the
+board power these figures measure excludes the host and the facility, which shift the absolute
+values but not the time scales.
