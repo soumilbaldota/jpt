@@ -19,7 +19,12 @@ Outputs (results/analysis/power/):
   power_cells.csv    mean over repetitions per cell
   power_steps.csv    per GPU: idle -> load step and load -> idle drop (W and fraction of TDP), times
   power_swing.csv    per GPU x phase x batch (main grid) and per load (E9): 1 s swing metrics
-  figures/power_traces.png, figures/power_swing.png, report.md
+  power_tpot.csv     decode cells (main grid closed loop, E9 open loop): power variability next to the time
+                     between output tokens (p50 / p90 TPOT) and the rank correlation per GPU
+  figures/power_traces.png, figures/power_swing.png, figures/power_tpot.png, report.md
+
+Power vs time between output tokens: TPOT (10-100 ms) is far below the ~1 s response of the power
+reading, so per-token power cannot be seen; power_tpot compares runs (cells), not tokens.
 
 Metric definitions (P = trace power; `power_instant_w` where available, else `power_w`; TDP = the
 board's enforced power limit from provenance, times the number of GPUs for tensor-parallel runs):
@@ -45,7 +50,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .analyze import ANCHOR_GPU, GPU_LABEL, GRID, GRID_BATCHES, INK, INK2, _md, _style, load_runs
+from .analyze import (ANCHOR_GPU, GPU_LABEL, GRID, GRID_BATCHES, GRID_PRECISIONS, INK, INK2, PREC_COLORS, _md, _style,
+                      load_runs)
 from .config import RESULTS
 
 CELL_KEYS = ["exp", "gpu", "model", "precision", "phase", "batch", "input_len", "output_len", "load"]
@@ -55,6 +61,10 @@ METRIC_COLS = ["tdp_w", "n_gpus", "idle_w", "mean_w", "step_on_w", "rise_s", "po
                "settle_s",
                "post_over_pre", "cv_1s", "par_1s", "dp_1s_max_w", "p1_max_w", "p1_min_w", "cv_100ms", "par_100ms"]
 LABEL = {**GPU_LABEL, "a100": "A100 SXM4 40GB", "a6000x2": "2x RTX A6000"}
+LAT_COLS = ["tpot_p50_s", "tpot_p90_s"]  # carried from the run JSON (result) into the cells
+BATCH_MARKERS = {1: "o", 4: "D", 16: "s", 28: "P", 64: "^"}
+MODEL_LS = {"llama-3-8b": "-", "granite-3.3-8b": "--"}
+LABEL_MODEL = {"llama-3-8b": "Llama-3-8B", "granite-3.3-8b": "Granite-3.3-8B"}
 PHASE_STYLE = {"decode": ("#2a78d6", "o"), "prefill": ("#eb6834", "s"), "open": ("#1baf7a", "^")}
 VERSION = 2  # bump when a metric definition changes (invalidates the per-run cache)
 
@@ -158,7 +168,7 @@ def per_run(results: Path, runs: pd.DataFrame, cache: Path | None = None) -> tup
     if cache is not None and rows:
         cache.parent.mkdir(parents=True, exist_ok=True)
         out.to_csv(cache, index=False)
-    keep = [c for c in CELL_KEYS + ["rep", "run_id"] if c in valid]
+    keep = [c for c in CELL_KEYS + ["rep", "run_id"] + LAT_COLS if c in valid]
     out = valid[keep].merge(out, on="run_id", how="inner") if not out.empty else out
     counts["analysed"] = len(out)
     return out, counts
@@ -167,7 +177,7 @@ def per_run(results: Path, runs: pd.DataFrame, cache: Path | None = None) -> tup
 def cells(pr: pd.DataFrame) -> pd.DataFrame:
     keys = [k for k in CELL_KEYS if k in pr]
     g = pr.groupby(keys, dropna=False)
-    c = g[METRIC_COLS].mean()
+    c = g[METRIC_COLS + [x for x in LAT_COLS if x in pr]].mean()
     c["n_reps"] = g.size()
     return c.reset_index()
 
@@ -213,6 +223,32 @@ def _swing(g: pd.DataFrame) -> dict:
     return {"cv_1s_median": g.cv_1s.median(), "cv_1s_max": g.cv_1s.max(), "par_1s_max": g.par_1s.max(),
             "dp_1s_frac_min": dp.min(), "dp_1s_frac_median": dp.median(), "dp_1s_frac_max": dp.max(),
             "mean_frac_median": (g.mean_w / g.tdp_w).median(), "n_cells": len(g)}
+
+
+def _spearman(x: pd.Series, y: pd.Series) -> float:
+    m = x.notna() & y.notna()
+    return float(x[m].rank().corr(y[m].rank())) if m.sum() >= 3 else math.nan
+
+
+def tpot_table(pc: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Decode cells with power variability and TPOT; plus the Spearman rank correlation per GPU and source
+    between p50 TPOT and each variability measure."""
+    if "tpot_p50_s" not in pc:
+        return pd.DataFrame(), pd.DataFrame()
+    closed = (pc.exp == "grid") & (pc.phase == "decode") & pc.precision.isin(GRID_PRECISIONS) & pc.batch.isin(GRID_BATCHES)
+    d = pc[closed | (pc.exp == "e9")].dropna(subset=["tpot_p50_s"]).copy()
+    if d.empty:
+        return pd.DataFrame(), pd.DataFrame()
+    d["source"] = np.where(d.exp == "e9", "open", "closed")
+    d["tpot_p50_ms"], d["tpot_p90_ms"] = 1e3 * d.tpot_p50_s, 1e3 * d.get("tpot_p90_s", np.nan)
+    d["cv_1s_pct"], d["dp_1s_pct_tdp"] = 100 * d.cv_1s, 100 * d.dp_1s_max_w / d.tdp_w
+    d["mean_pct_tdp"] = 100 * d.mean_w / d.tdp_w
+    cols = [c for c in ["source", "gpu", "model", "precision", "batch", "load", "tpot_p50_ms", "tpot_p90_ms", "cv_1s_pct",
+                        "dp_1s_pct_tdp", "mean_pct_tdp", "n_reps"] if c in d]
+    d = d[cols].sort_values(["source", "gpu", "model", "precision", "batch"])
+    rho = [{"source": src, "gpu": gpu, "n_cells": len(g), "spearman_tpot_cv": _spearman(g.tpot_p50_ms, g.cv_1s_pct),
+            "spearman_tpot_dp": _spearman(g.tpot_p50_ms, g.dp_1s_pct_tdp)} for (src, gpu), g in d.groupby(["source", "gpu"])]
+    return d, pd.DataFrame(rho)
 
 
 # ------------------------------------------------------------------ figures
@@ -312,6 +348,60 @@ def plot_swing(sw: pd.DataFrame, path: Path):
     plt.close(fig)
 
 
+def plot_tpot(tt: pd.DataFrame, path: Path):
+    """Power variability vs time between output tokens (p50 TPOT, log), one column per GPU. Rows: 1 s CV of power,
+    largest 1 s change / TDP. Closed loop: color = precision, marker = batch, line = model (batch order).
+    Open loop (E9): hollow markers, same colors."""
+    if tt.empty:
+        return
+    plt = _mpl()
+    from matplotlib.lines import Line2D
+
+    gpus = sorted(tt.gpu.unique(), key=lambda g: (g != ANCHOR_GPU, g))
+    rows = [("cv_1s_pct", "1 s CV of power (%)"), ("dp_1s_pct_tdp", "largest 1 s change (% of TDP)")]
+    fig, axes = plt.subplots(2, len(gpus), figsize=(3.4 * len(gpus), 5.0), sharex="col", sharey="row",
+                             squeeze=False, facecolor="#fcfcfb")
+    for j, gpu in enumerate(gpus):
+        g = tt[tt.gpu == gpu]
+        for i, (col, ylabel) in enumerate(rows):
+            ax = axes[i][j]
+            _style(ax)
+            cl = g[g.source == "closed"]
+            for (model, prec), s in cl.groupby(["model", "precision"]):
+                s = s.sort_values("batch")
+                c = PREC_COLORS.get(prec, INK2)
+                ax.plot(s.tpot_p50_ms, s[col], color=c, ls=MODEL_LS.get(model, ":"), lw=1.2, alpha=0.7, zorder=2)
+                for r in s.itertuples():
+                    ax.plot(r.tpot_p50_ms, getattr(r, col), color=c, marker=BATCH_MARKERS.get(int(r.batch), "o"), ms=6,
+                            mec="#fcfcfb", mew=1, ls="none", zorder=3)
+            op = g[g.source == "open"]
+            for r in op.itertuples():
+                ax.plot(r.tpot_p50_ms, getattr(r, col), color=PREC_COLORS.get(r.precision, INK2), marker="o", ms=6,
+                        mfc="none", mew=1.4, ls="none", zorder=3)
+            ax.set_xscale("log")
+            ticks = [t for t in (2, 3, 5, 7, 10, 15, 20, 30, 50, 70, 100, 150, 200, 300, 500) if g.tpot_p50_ms.min() / 1.3 <= t <= g.tpot_p50_ms.max() * 1.3]
+            ax.set_xticks(ticks, [f"{t:g}" for t in ticks])
+            ax.minorticks_off()
+            ax.set_ylim(bottom=0)
+            if i == 0:
+                ax.set_title(LABEL.get(gpu, gpu), fontsize=9, color=INK)
+            if j == 0:
+                ax.set_ylabel(ylabel, fontsize=8, color=INK2)
+            if i == len(rows) - 1:
+                ax.set_xlabel("p50 time between output tokens (ms)", fontsize=8, color=INK2)
+    hd = [Line2D([], [], color=PREC_COLORS[p], lw=2, label=p) for p in GRID_PRECISIONS if p in set(tt.precision)]
+    hd += [Line2D([], [], color=INK2, marker=m, ls="none", ms=6, label=f"batch {b}") for b, m in BATCH_MARKERS.items()
+           if b in set(tt[tt.source == "closed"].batch)]
+    hd += [Line2D([], [], color=INK2, ls=ls, lw=1.2, label=LABEL_MODEL.get(m, m)) for m, ls in MODEL_LS.items()
+           if m in set(tt.model)]
+    if (tt.source == "open").any():
+        hd.append(Line2D([], [], color=INK2, marker="o", mfc="none", ls="none", ms=6, label="open loop (E9)"))
+    fig.tight_layout()
+    fig.legend(handles=hd, loc="center left", bbox_to_anchor=(1.0, 0.5), fontsize=7, frameon=False)
+    fig.savefig(path, dpi=200, facecolor=fig.get_facecolor(), bbox_inches="tight")
+    plt.close(fig)
+
+
 # ------------------------------------------------------------------ driver
 
 def run(results: Path, out: Path | None = None, runs: pd.DataFrame | None = None) -> dict:
@@ -330,17 +420,22 @@ def run(results: Path, out: Path | None = None, runs: pd.DataFrame | None = None
         return counts
     pc = cells(pr)
     st, sw = steps_table(pc), swing_table(pc)
-    for name, df in [("power_runs", pr), ("power_cells", pc), ("power_steps", st), ("power_swing", sw)]:
+    tt, rho = tpot_table(pc)
+    for name, df in [("power_runs", pr), ("power_cells", pc), ("power_steps", st), ("power_swing", sw),
+                     ("power_tpot", tt), ("power_tpot_corr", rho)]:
         df.to_csv(out / f"{name}.csv", index=False)
     plot_traces(results, pr, out / "figures" / "power_traces.png")
     plot_swing(sw, out / "figures" / "power_swing.png")
+    plot_tpot(tt, out / "figures" / "power_tpot.png")
     report = ["# Power dynamics (load steps, ramps, swings)\n",
               f"Runs: {counts['runs']} ({counts['invalid']} invalid, not analysed); valid runs analysed: "
               f"{counts['analysed']}; valid runs without a trace: {counts['no_trace']}; unreadable: {counts['unreadable']}.\n",
               "Times are upper bounds: the NVML power reading itself needs ~1 s to reach 90% of a step (E0).\n",
               "## Idle <-> load steps per GPU (main grid, closed loop)\n", _md(st),
               "## 1 s swings (closed loop per batch; E9 open loop per offered load)\n", _md(sw),
-              "## Figures\n", "![traces](figures/power_traces.png)\n", "![swing](figures/power_swing.png)\n"]
+              "## Power variability vs time between output tokens (decode; Spearman rank correlation per GPU)\n", _md(rho),
+              "## Figures\n", "![traces](figures/power_traces.png)\n", "![swing](figures/power_swing.png)\n",
+              "![tpot](figures/power_tpot.png)\n"]
     (out / "report.md").write_text("\n".join(report))
     print(f"wrote {out}/report.md ({counts['analysed']} runs)")
     return counts

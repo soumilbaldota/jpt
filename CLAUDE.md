@@ -629,3 +629,13 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
 * Next: (1) on Insomnia: `python -m jpt.power_dynamics` (first pass reads ~3,300 traces from GPFS; then cached), look at
   `results/analysis/power/report.md` + figures; (2) recheck every sentence of results_power.tex against the macros, remove
   "Power" from HOLD, `python -m jpt.paper`, LaTeX via srun, render pages; (3) then items 1 (planning units) / 7 (A100) of the list.
+
+### 2026-11-21 — CP20b: power variability vs time between output tokens (uncommitted, per user)
+* User asked to visualize power variability vs time between output tokens, and not to commit yet. Changes are in the
+  working tree only: `src/jpt/power_dynamics.py` (`tpot_table`, `plot_tpot`; outputs `power_tpot.csv`,
+  `power_tpot_corr.csv` (Spearman per GPU), `figures/power_tpot.png`), `src/jpt/paper_ext.py` (`\PowTpot*` macros),
+  `paper/sections/results_power.tex` (paragraph + page-wide Fig. `fig:powertpot`; section still on HOLD), new test.
+* Per decode cell (closed-loop main grid + E9 open loop): p50 TPOT (x, log) vs 1 s CV of power and largest 1 s change / TDP.
+  TPOT (7-30 ms) is far below the ~1 s sensor response, so this compares runs, not tokens.
+* A100 dry run: variability rises then falls with batch (CV 1.3-3.0% at b1, 8.6-12.1% at b28, 2.5-9.3% at b64), so TPOT
+  and variability are not monotonic (Spearman 0.18); INT4 reaches the same CV at ~half BF16's TPOT. Check on Insomnia data.

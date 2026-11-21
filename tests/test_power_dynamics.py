@@ -55,3 +55,17 @@ def test_two_stage_drop():
     tr.loc[(tr.t >= 100.0) & (tr.t < 102.0), ["power_w", "power_instant_w"]] = 100.0  # plateau before the floor
     m = run_metrics(d, tr)
     assert m["fall_s"] < 0.15 and 1.9 < m["settle_s"] < 2.1
+
+
+def test_tpot_table_and_rank_correlation():
+    from jpt.power_dynamics import tpot_table
+
+    rows = [{"exp": "grid", "gpu": "g", "model": "m", "precision": "bf16", "phase": ph, "batch": b, "load": np.nan,
+             "tpot_p50_s": 0.01 * (k + 1), "tpot_p90_s": 0.012 * (k + 1), "cv_1s": 0.01 * (k + 1),
+             "dp_1s_max_w": 30.0 - 5 * k, "tdp_w": 300.0, "mean_w": 250.0, "n_reps": 3}
+            for ph in ("decode", "prefill") for k, b in enumerate([1, 4, 16, 28, 64])]
+    tt, rho = tpot_table(pd.DataFrame(rows))
+    assert len(tt) == 5 and set(tt.source) == {"closed"}  # prefill cells have no time between output tokens
+    assert math.isclose(tt.tpot_p50_ms.iloc[0], 10.0) and math.isclose(tt.dp_1s_pct_tdp.iloc[0], 10.0)
+    r = rho.iloc[0]
+    assert math.isclose(r.spearman_tpot_cv, 1.0) and math.isclose(r.spearman_tpot_dp, -1.0)
