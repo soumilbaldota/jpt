@@ -26,6 +26,9 @@ weights are measured only with two-way tensor parallelism (Sec.~\ref{sec:extmeth
 networking, power-supply losses and facility overhead (PUE) are excluded. Google's data
 suggest these add about 1.7$\times$ to accelerator energy in production~\cite{elsworth2025google}.
 Our idle-subtracted values remove the board's idle draw, but not that of the rest of the system.
+\ifdefined\ReadyPower For power planning the time scale matters as well as the average: a board moves between
+idle and \PowStepOnMaxPct\% of TDP above idle within about a second (Sec.~\ref{sec:power}), so coordinated
+starts and stops, not steady serving, set the largest swings in a fleet's draw.\fi
 
 \paragraph{Workload and model scope.} The main grid gives every request exactly 1{,}024 prompt and 1{,}024 output
 tokens at fixed concurrency, to isolate the three factors. The extensions test how far that

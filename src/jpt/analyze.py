@@ -641,6 +641,9 @@ def main(argv=None):
     (out / "report.md").write_text("\n".join(report))
     print(f"wrote {out}/report.md ({len(runs)} runs, {len(excluded)} excluded)")
     extensions.run(all_runs, res, out, a.metric)
+    from . import power_dynamics  # steps/ramps/swings from the traces -> results/analysis/power
+
+    power_dynamics.run(res, out / "power", runs=all_runs)
 
 
 if __name__ == "__main__":
