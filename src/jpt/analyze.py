@@ -352,6 +352,9 @@ def main_effects(df: pd.DataFrame, metric: str, batches: list[int] | None = None
 # Reference palette slots 1-3 (validated all-pairs, light); markers are the secondary encoding.
 PREC_COLORS = {"bf16": "#2a78d6", "fp8": "#eb6834", "int4": "#1baf7a", "int4-kv16": "#6250d6", "bf16-mem24": "#e87ba4"}
 PREC_MARKERS = {"bf16": "o", "fp8": "s", "int4": "^", "int4-kv16": "v", "bf16-mem24": "D"}
+# GPU identity (categorical slots 7, 8, 4, 6 of the reference palette, validated in this order; markers as 2nd encoding)
+GPU_COLORS = {"a6000": "#6250d6", "l40s": "#e34948", "l40": "#eda100", "rtxpro6000": "#008300"}
+GPU_MARKERS = {"a6000": "o", "l40s": "s", "l40": "D", "rtxpro6000": "^"}
 INK, INK2, GRID = "#0b0b0b", "#52514e", "#e4e3df"
 
 
@@ -469,9 +472,11 @@ def plot_agreement(runs: pd.DataFrame, path: Path, tol: float):
         return
     fig, ax = plt.subplots(figsize=(4.5, 2.8), facecolor="#fcfcfb")
     _style(ax)
-    for k, (g, sub) in enumerate(runs.groupby("gpu")):
-        ax.hist(sub.trace_vs_counter * 100, bins=30, color=["#2a78d6", "#eb6834"][k % 2], alpha=0.75,
-                label=g, edgecolor="#fcfcfb", linewidth=1)
+    bins = np.linspace(0, max(tol * 100, runs.trace_vs_counter.max() * 100), 51)
+    for g in sorted(runs.gpu.dropna().unique(), key=lambda x: (x != ANCHOR_GPU, x)):
+        sub = runs[runs.gpu == g]
+        ax.hist(sub.trace_vs_counter * 100, bins=bins, histtype="step", color=GPU_COLORS.get(g, INK2), lw=1.6,
+                label=f"{GPU_LABEL.get(g, g)} ({len(sub)} runs)")
     ax.axvline(tol * 100, color=INK2, lw=1, ls="--")
     ax.text(tol * 100, ax.get_ylim()[1] * 0.95, f" {tol * 100:.0f}% tolerance", fontsize=7, color=INK2, va="top")
     ax.set_xlabel("|trace − counter| / counter (%)", fontsize=8, color=INK2)
@@ -644,6 +649,9 @@ def main(argv=None):
     from . import power_dynamics  # steps/ramps/swings from the traces -> results/analysis/power
 
     power_dynamics.run(res, out / "power", runs=all_runs)
+    from . import appendix  # app_*.png from the tables written above (+ results/sensor, results/boards)
+
+    appendix.run(res, out)
 
 
 if __name__ == "__main__":
