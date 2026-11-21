@@ -629,6 +629,26 @@ def power(an: Path, M: dict, macro_name, fmt, table, paper: Path):
         mw = d64.groupby("gpu").step_on_w.median() * 1e4 / 1e6
         M["PowFleetMWMin"], M["PowFleetMWMax"] = fmt(mw.min(), 2), fmt(mw.max(), 2)
 
+    # power variability vs time between output tokens (closed-loop decode cells)
+    tt = _read(pw / "power_tpot.csv")
+    if not tt.empty:
+        c = tt[tt.source == "closed"]
+        f1 = lambda v: f"{v:.1f}"  # noqa: E731  (1 s CV in %, one decimal)
+        for b, k in [(1, "BOne"), (64, "BSixFour")]:
+            x = c[c.batch == b]
+            if len(x):
+                M[f"PowTpotCv{k}MinPct"], M[f"PowTpotCv{k}MaxPct"] = f1(x.cv_1s_pct.min()), f1(x.cv_1s_pct.max())
+                M[f"PowTpotMs{k}Min"], M[f"PowTpotMs{k}Max"] = fmt(x.tpot_p50_ms.min(), 2), fmt(x.tpot_p50_ms.max(), 2)
+        # per GPU, the batch whose median 1 s CV (over models and precisions) is highest
+        med = c.groupby(["gpu", "batch"]).cv_1s_pct.median().reset_index()
+        pk = med.loc[med.groupby("gpu").cv_1s_pct.idxmax()]
+        at = c.merge(pk[["gpu", "batch"]], on=["gpu", "batch"])
+        if len(at):
+            b = sorted(int(v) for v in pk.batch.unique())
+            M["PowTpotPeakBatches"] = ", ".join(map(str, b[:-1])) + (" or " if len(b) > 1 else "") + str(b[-1])
+            M["PowTpotCvPeakMinPct"], M["PowTpotCvPeakMaxPct"] = f1(at.cv_1s_pct.min()), f1(at.cv_1s_pct.max())
+            M["PowTpotMsPeakMin"], M["PowTpotMsPeakMax"] = fmt(at.tpot_p50_ms.min(), 2), fmt(at.tpot_p50_ms.max(), 2)
+
     rows = []
     for gpu in gpus:
         g = st[st.gpu == gpu].iloc[0]

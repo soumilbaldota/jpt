@@ -35,6 +35,23 @@ batch~1 and \PowPrefillBSixFourSwingMinPct--\PowPrefillBSixFourSwingMaxPct\% at 
 largest 1\,s swing is \PowOpenLowSwingMinPct--\PowOpenLowSwingMaxPct\% of TDP at \PowOpenLowLoad{} of capacity and
 \PowOpenHighSwingMinPct--\PowOpenHighSwingMaxPct\% at \PowOpenHighLoad{} (Fig.~\ref{fig:powerswing}).
 
+\paragraph{Variability and time between output tokens.} Batching trades latency for energy, so we place the
+power variability of every decode cell against its time between output tokens (p50 TPOT;
+Fig.~\ref{fig:powertpot}). TPOT is \PowTpotMsBOneMin--\PowTpotMsBOneMax\,ms at batch~1 and
+\PowTpotMsBSixFourMin--\PowTpotMsBSixFourMax\,ms at batch~64, far below the sensor's response, so the
+figure compares runs, not individual tokens. The 1\,s coefficient of variation of board power is
+\PowTpotCvBOneMinPct--\PowTpotCvBOneMaxPct\% at batch~1, \PowTpotCvPeakMinPct--\PowTpotCvPeakMaxPct\% at batch
+\PowTpotPeakBatches{} (the batch with the highest median per GPU; TPOT \PowTpotMsPeakMin--\PowTpotMsPeakMax\,ms) and
+\PowTpotCvBSixFourMinPct--\PowTpotCvBSixFourMaxPct\% at batch~64.
+
+\begin{figure*}[t]\centering
+\IfFileExists{figures/power_tpot.png}{\includegraphics[width=0.85\textwidth]{figures/power_tpot.png}}{}
+\caption{Power variability vs.\ time between output tokens (p50 TPOT, log scale) for every decode cell. Top: coefficient
+of variation of 1\,s mean board power; bottom: largest change between consecutive 1\,s means, \% of TDP. Closed loop
+(main grid): color = precision, marker = batch, line = model in batch order. Hollow: open loop (E9).}
+\label{fig:powertpot}
+\end{figure*}
+
 \begin{figure}[t]\centering
 \IfFileExists{figures/power_swing.png}{\includegraphics[width=\linewidth]{figures/power_swing.png}}{}
 \caption{Largest change between consecutive 1\,s means of board power within a measured window, as a fraction
