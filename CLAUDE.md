@@ -639,3 +639,16 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
   TPOT (7-30 ms) is far below the ~1 s sensor response, so this compares runs, not tokens.
 * A100 dry run: variability rises then falls with batch (CV 1.3-3.0% at b1, 8.6-12.1% at b28, 2.5-9.3% at b64), so TPOT
   and variability are not monotonic (Spearman 0.18); INT4 reaches the same CV at ~half BF16's TPOT. Check on Insomnia data.
+
+### 2026-11-21 — CP21: appendix figures (uncommitted, per user: do not commit or push yet)
+* New `paper/sections/appendix.tex` (input after the bibliography in main.tex), figures in the order the user asked:
+  power + throughput vs batch, E7 prefill + E8 output length, latency-target frontier, trace-vs-counter histogram,
+  repetitions/boards (app_variation), Shapley per path, prefill share of decode J/token, accuracy vs energy, KV capacity,
+  sensor E0 (step response + counter polling). Captions quote only design constants; data numbers stay in figures/macros.
+* New `src/jpt/appendix.py` (`python -m jpt.appendix`; also called at the end of `jpt.analyze`) builds the six app_*.png
+  from tracked analysis CSVs + results/sensor + results/boards (so it runs on a laptop), and `accuracy_energy.csv`.
+  `GPU_COLORS`/`GPU_MARKERS` now live in analyze.py (validated palette: A6000 violet, L40S red, L40 yellow, RTX PRO green).
+* Fixed `analyze.plot_agreement`: it cycled 2 colors over 3 GPUs (A6000 and L40S both blue, L40 hidden); now step
+  histograms in GPU colors with run counts. Regenerated from results/analysis/runs.csv (756 runs, max 1.67%).
+* Not built: no pdflatex on this Mac (build via srun on Insomnia, CP15). Next: build, check appendix float placement
+  (11 figures, mostly figure*), render pages.
