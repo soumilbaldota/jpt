@@ -1,6 +1,6 @@
 """Methodology diagrams (SVG -> PNG + PDF).
 
-    uv run --no-project --with cairosvg python docs/figures/make_diagrams.py
+    uv run --no-project --with cairosvg==2.7.1 python docs/figures/make_diagrams.py
 """
 from pathlib import Path
 
@@ -47,54 +47,75 @@ def text(x, y, t, size=12, color=INK2, anchor="start", weight="normal"):
 
 
 # --------------------------------------------------------------------------- Fig. 1: HLD
+# Layered layout: the Slurm job is a container holding the two processes side by side,
+# the GPU board is the layer underneath, and the per-run outputs sit below the job.
+# Every arrow is a straight horizontal or vertical segment; the energy path is the
+# only dashed (and coloured) one. Type is sized for a ~6.5 in wide figure.
+ENERGY = "#1d7f56"
+
+
+def hbox(x, y, w, h, title, lines=(), fill="#ffffff", stroke=LINE, ts=15, bs=13.5, sw=1.2, rx=7):
+    s = f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{rx}" fill="{fill}" stroke="{stroke}" stroke-width="{sw}"/>\n'
+    s += text(x + 12, y + 22, title, ts, INK, weight="bold")
+    for i, l in enumerate(lines):
+        s += text(x + 12, y + 42 + i * 18, l, bs)
+    return s
+
+
 def hld():
+    W, H = 860, 640
+    ts, bs = 16, 14
     b = ""
-    b += box(20, 16, 1080, 52, "Slurm worker (Rust: jpt worker), one per GPU job",
-             ["detect GPU type · claim a (model, precision) group · start vLLM once · per repetition × batch (shuffled) × phase: one measured run"],
-             fill=OUTF)
-    # measurement process
-    b += box(20, 100, 480, 300, "Measurement process (Rust; CPU only, no CUDA context)", fill=CLIENT, title_size=13)
-    b += box(36, 134, 448, 84, "Closed-loop load generator",
-             ["B workers, each sends requests back to back", "1,024-token prompts as token ids; ignore_eos, 1,024 out",
-              "streamed responses give TTFT, TPOT, exact token counts"])
-    b += box(36, 228, 448, 50, "Server-metrics scraper (every 1 s)",
-             ["requests running / waiting, preemptions, KV-cache use"])
-    b += box(36, 288, 448, 100, "Energy meter",
-             ["Zeus window (Python sidecar): headline energy E", "raw NVML energy counter, read at window edges only",
-              "100 ms trace of the power fields (cross-check)", "device mapped by UUID (NVML ignores CUDA_VISIBLE_DEVICES)"])
-    # server
-    b += box(620, 100, 480, 214, "vLLM server process", fill=SERVER, title_size=13)
-    b += box(636, 134, 448, 50, "OpenAI-compatible API", ["/v1/completions (streaming)  ·  /metrics  ·  /health"])
-    b += box(636, 194, 448, 50, "Scheduler", ["continuous batching, PagedAttention KV cache, prefix caching off"])
-    b += box(636, 254, 448, 50, "Model executor", ["BF16 · FP8 (CUTLASS W8A8 / Marlin weight-only) · INT4 (Marlin)"])
-    # gpu
-    b += box(620, 334, 480, 66, "GPU board: RTX A6000 · L40S · L40 · RTX PRO 6000 · H100",
-             ["on-board power sensor feeds the driver energy counter (mJ)"], fill=GPU, title_size=13)
-    # arrows
-    b += arrow([(255, 68), (255, 98)], "run spec", 263, 88)
-    b += arrow([(860, 68), (860, 98)], "launch / stop, read startup log", 868, 88)
-    b += arrow([(484, 160), (634, 160)], "requests / SSE stream", 559, 150, both=True, anchor="middle")
-    b += arrow([(484, 253), (528, 253), (528, 176), (634, 176)], "GET /metrics", 535, 214)
-    b += arrow([(860, 304), (860, 332)])
-    b += arrow([(484, 367), (618, 367)], "NVML (read-only)", 551, 360, dash=True, anchor="middle")
+    # job container
+    b += f'<rect x="12" y="12" width="{W - 24}" height="488" rx="10" fill="#fafaf8" stroke="{LINE}" stroke-width="1.4"/>\n'
+    b += text(28, 40, "One Slurm GPU job", 17.5, INK, weight="bold")
+    b += text(28, 62, "starts vLLM once, then runs every repetition × batch × phase", bs)
+    L, PW = 28, 330
+    R = W - 28 - PW
+    sx, sw = 12, PW - 24
+    for x, fill, stroke, t, sub in [(L, CLIENT, HI, "Measurement process", "Rust · CPU only"),
+                                    (R, SERVER, "#d9825b", "vLLM server", "serves the model")]:
+        b += f'<rect x="{x}" y="80" width="{PW}" height="276" rx="8" fill="{fill}" stroke="{stroke}" stroke-width="1.3"/>\n'
+        b += text(x + 12, 104, t, ts, INK, weight="bold") + text(x + 12, 123, sub, bs)
+    b += hbox(L + sx, 136, sw, 62, "Load generator", ["B closed-loop clients"], ts=ts, bs=bs)
+    b += hbox(L + sx, 208, sw, 62, "Metrics scraper", ["running / waiting requests, KV use"], ts=ts, bs=bs)
+    b += hbox(L + sx, 280, sw, 62, "Energy meter", ["Zeus · NVML counter · 100 ms trace"],
+              stroke=ENERGY, sw=1.6, ts=ts, bs=bs)
+    b += hbox(R + sx, 136, sw, 134, "OpenAI-compatible API", ["/v1/completions · /metrics"], ts=ts, bs=bs)
+    b += hbox(R + sx, 280, sw, 62, "Scheduler + executor", ["continuous batching; BF16/FP8/INT4"], ts=ts, bs=bs)
+    x0, x1 = L + sx + sw, R + sx
+    xm = (x0 + x1) / 2
+    b += arrow([(x0 + 2, 167), (x1 - 2, 167)], both=True) + text(xm, 157, "requests / tokens", 13.5, anchor="middle")
+    b += arrow([(x0 + 2, 239), (x1 - 2, 239)]) + text(xm, 229, "/metrics", 13.5, anchor="middle")
+    # GPU layer
+    b += f'<rect x="{L}" y="376" width="{W - 2 * L}" height="110" rx="8" fill="{GPU}" stroke="{ENERGY}" stroke-width="1.3"/>\n'
+    b += hbox(L + sx, 386, sw, 62, "Power sensor", ["energy counter (mJ)"], stroke=ENERGY, sw=1.6, ts=ts, bs=bs)
+    b += hbox(R + sx, 386, sw, 62, "SMs + memory", ["run the kernels"], ts=ts, bs=bs)
+    b += text(L + 12, 474, "GPU board: RTX A6000 · L40S · L40", ts, INK, weight="bold")
+    cx_l, cx_r = L + sx + sw / 2, R + sx + sw / 2
+    b += arrow([(cx_r, 342), (cx_r, 384)]) + text(cx_r + 8, 368, "kernels", 13.5)
+    b += f'<polyline points="{cx_l},386 {cx_l},344" fill="none" stroke="{ENERGY}" stroke-width="1.8" ' \
+         f'stroke-dasharray="6 4" marker-end="url(#e)"/>\n' + text(cx_l + 8, 368, "NVML", 13.5, ENERGY, weight="bold")
+    b += f'<polyline points="{x1 - 2},417 {x0 + 4},417" fill="none" stroke="{ENERGY}" stroke-width="1.8" ' \
+         f'stroke-dasharray="6 4" marker-end="url(#e)"/>\n' + text(xm, 408, "power", 13.5, ENERGY, anchor="middle")
     # outputs
-    b += box(20, 440, 340, 104, "Per-run record (JSON + trace)",
-             ["E (Zeus, counter, trace), idle power, tokens", "TTFT / TPOT, tokens/s, power, clocks, memory",
-              "vLLM metrics, KV capacity, kernels chosen", "package versions, GPU details"], fill=OUTF)
-    b += box(390, 440, 340, 104, "Analysis (Q1)",
-             ["J/token: total, idle-subtracted, decode-only", "factor ratios with other factors held fixed",
-              "Shapley split, log-linear main effects", "+ accuracy from lm-evaluation-harness"], fill=OUTF)
-    b += box(760, 440, 340, 104, "Published-figure table (Q2)",
-             ["entered with page / table location", "boundary noted (chip / card / server / facility)",
-              "matched to our closest run", "differences listed, not corrected"], fill=OUTF)
-    b += arrow([(190, 400), (190, 438)])
-    b += arrow([(360, 492), (388, 492)])
-    b += arrow([(730, 492), (758, 492)])
+    oy, og = 536, 30
+    ow = (W - 56 - 2 * og) / 3
+    outs = [("Run record", "JSON + power trace"), ("Analysis (Q1)", "J/token, factors, Shapley"),
+            ("Comparison (Q2)", "vs. published figures")]
+    for i, (t, l) in enumerate(outs):
+        x = 28 + i * (ow + og)
+        b += hbox(x, oy, ow, 62, t, [l], fill=OUTF, ts=ts, bs=bs)
+        if i:
+            b += arrow([(x - og + 2, oy + 31), (x - 2, oy + 31)])
+    b += arrow([(28 + ow / 2, 500), (28 + ow / 2, oy - 2)]) + text(28 + ow / 2 + 8, 523, "per run", 13.5)
     # legend
-    b += f'<line x1="20" y1="566" x2="50" y2="566" stroke="{INK2}" stroke-width="1.4"/>' + text(56, 570, "requests, control, data", 11.5)
-    b += f'<line x1="230" y1="566" x2="260" y2="566" stroke="{INK2}" stroke-width="1.4" stroke-dasharray="5 4"/>' + \
-        text(266, 570, "out-of-band energy read path (no work added to the GPU)", 11.5)
-    return svg(1120, 584, b)
+    ly = 622
+    b += f'<line x1="28" y1="{ly}" x2="60" y2="{ly}" stroke="{ENERGY}" stroke-width="1.8" stroke-dasharray="6 4"/>' + \
+        text(68, ly + 5, "energy path: read out-of-band, adds no work to the GPU", 13.5, ENERGY)
+    s = svg(W, H, b)
+    return s.replace("</defs>", f'<marker id="e" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" '
+                                f'orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="{ENERGY}"/></marker>\n</defs>')
 
 
 # --------------------------------------------------------------------------- Fig. 2: run protocol
