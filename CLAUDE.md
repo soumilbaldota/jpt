@@ -604,3 +604,28 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
   No documented brownout has been caused by datacenter demand; the report cites load-loss near-misses instead.
 * Next: (1) A100 (CP14); (2) if wanted, carry the datacenter-power framing into paper/sections/intro.tex;
   (3) Drive backup.
+
+### 2026-11-21 — CP20: power dynamics (steps, ramps, swings) from the existing traces; not yet run on Insomnia
+* User picked improvement 2 of a list (goal 4, datacenter power planning): read load steps, ramp times and swings from the
+  100 ms traces already in `results/traces` (no new measurements; rule 2: read only).
+* New `src/jpt/power_dynamics.py` (`python -m jpt.power_dynamics`; also called at the end of `jpt.analyze`) ->
+  `results/analysis/power/` (power_runs/cells/steps/swing.csv, figures/power_traces.png + power_swing.png, report.md;
+  per-run cache `power_runs_cache.csv`, invalidated by `VERSION`). Valid runs only. Metrics in the module docstring:
+  step_on (window mean - idle), rise_s (to 80% of the step), fall_s (80% of the drop), settle_s (within 2% TDP of the
+  idle floor), 1 s swing (largest change between consecutive 1 s means). Tests: `tests/test_power_dynamics.py`.
+* **Sensor limit drives the framing:** E0 step rise_90 is ~1.0-1.09 s on A6000/L40S/L40/RTX PRO 6000 (A6000 reading also
+  updates only every 0.5 s), so swings are on 1 s bins and all rise/drop times are upper bounds ("as fast as the sensor shows").
+* Dry run on the A100 snapshot only (Insomnia unreachable from this laptop: SSH times out, VPN): 288 runs; idle->load step
+  42-87% of TDP, rise <= 0.57 s, 80% drop <= 0.25 s, then a ~2 s plateau before the idle floor (two-stage drop, hence
+  settle_s); post/pre idle 0.99-1.07 (no lasting elevation). Closed-loop decode b64 shows synchronized waves (prefill burst
+  ~1.0x TDP, decode ~0.78x); 1 s swing median: decode b1 6%, peak 29% at b16, prefill b1 15%, b64 6% of TDP.
+* Paper: `paper_ext.power` -> `\Pow*` macros + `tables/power.tex`; new `sections/results_power.tex` (input from
+  results_ext.tex under `\ReadyPower`) and a clause in discussion.tex "Measurement boundary". **"Power" is in HOLD**
+  (`src/jpt/paper.py`): the text was written on the A100 snapshot; its directional statements (batch-1 decode "steady",
+  "batched decode swings more", wave synchronization) must be checked against the A6000/L40S/L40 numbers before showing it.
+* Local analysis env (this Mac's conda numpy is broken): `PYTHONPATH=src uv run --no-project --python 3.12 --with pandas==3.0.6
+  --with numpy==2.3.5 --with matplotlib==3.11.2 --with pyyaml==6.0.3 --with pytest==9.1.1 python -m pytest -q`.
+* User: do not push for now (commit locally only).
+* Next: (1) on Insomnia: `python -m jpt.power_dynamics` (first pass reads ~3,300 traces from GPFS; then cached), look at
+  `results/analysis/power/report.md` + figures; (2) recheck every sentence of results_power.tex against the macros, remove
+  "Power" from HOLD, `python -m jpt.paper`, LaTeX via srun, render pages; (3) then items 1 (planning units) / 7 (A100) of the list.

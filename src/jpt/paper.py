@@ -538,12 +538,15 @@ def main(argv=None):
     # defined only when all the section's macros exist (optional \ifdefined...\fi blocks excepted).
     # HOLD keeps a section hidden even then: its experiment is incomplete or its text has not been
     # checked against the data (E13 was held from CP15 until its redesign was complete, CP17).
-    HOLD = set()
+    # Power (results_power.tex) was written on the A100 snapshot; hold it until its text has been checked against the
+    # Insomnia traces (A6000, L40S, L40), then remove it from HOLD.
+    HOLD = {"Power"}
     for name, sec, prefixes in [("Context", "results_e7", ("Ctx",)), ("OutLen", "results_e8", ("OutLen",)),
                                 ("Open", "results_e9", ("Open",)), ("Tp", "results_e10", ("Tp",)),
                                 ("Moe", "results_e11", ("Moe", "DenseBatch")),
                                 ("ModelSize", "results_e12", ("ModelSize",)),
-                                ("Framework", "results_e13", ("Engine",))]:
+                                ("Framework", "results_e13", ("Engine",)),
+                                ("Power", "results_power", ("Pow",))]:
         p = PAPER / "sections" / f"{sec}.tex"
         if not p.exists():
             continue

@@ -98,6 +98,7 @@ def generate(an: Path, paper: Path, M: dict, macro_name, fmt, esc, table, model_
     scaleout(ext, M, macro_name, fmt)
     modelsize(ext, M, macro_name, fmt, table, paper)
     framework(ext, M, macro_name, fmt, table, paper)
+    power(an, M, macro_name, fmt, table, paper)
 
     # ---------------------------------------------------------------- provenance of the extension runs
     prov = _read(ext / "provenance.csv")
@@ -572,3 +573,80 @@ def framework(ext: Path, M: dict, macro_name, fmt, table, paper: Path):
         M[f"EngineLlamacppGpuSampling{what}{B}Min"], M[f"EngineLlamacppGpuSampling{what}{B}Max"] = fmt(min(v), 3), fmt(max(v), 3)
     if acc:
         M["EngineLlamacppGpuSamplingCells"] = str(len(acc.get(("Gain", "BSixFour"), [])))
+
+
+# ---------------------------------------------------------------- power dynamics (results/analysis/power)
+
+def _pct(x) -> str:
+    return "--" if pd.isna(x) else f"{100 * x:.0f}"
+
+
+def power(an: Path, M: dict, macro_name, fmt, table, paper: Path):
+    """Idle <-> load steps, ramp times and 1 s swings from the traces (jpt.power_dynamics); \\Pow* macros,
+    tables/power.tex and the two figures. Insomnia GPUs only (the A100 branch is not in the analysis yet)."""
+    pw = an / "power"
+    st, sw, pc = _read(pw / "power_steps.csv"), _read(pw / "power_swing.csv"), _read(pw / "power_cells.csv")
+    sensor = _read(an / "sensor.csv")
+    if st.empty or sw.empty or pc.empty:
+        return
+    gpus = sorted(st.gpu, key=lambda g: (g != "a6000", g))
+    M["PowNGpus"] = str(len(gpus))
+    runs = _read(pw / "power_runs.csv")
+    M["PowNRuns"] = f"{len(runs):,}".replace(",", "{,}")
+    M["PowStepOnMinPct"], M["PowStepOnMaxPct"] = _pct(st.step_on_frac_min.min()), _pct(st.step_on_frac_max.max())
+    M["PowRiseMax"] = fmt(st.rise_s_max.max(), 2)
+    M["PowFallMax"] = fmt(st.fall_s_max.max(), 2)
+    M["PowSettleMedianMin"], M["PowSettleMedianMax"] = fmt(st.settle_s_median.min(), 2), fmt(st.settle_s_median.max(), 2)
+    M["PowPostPreMin"], M["PowPostPreMax"] = fmt(st.post_over_pre_min.min(), 3), fmt(st.post_over_pre_max.max(), 3)
+    if not sensor.empty and "step_rise_90_ms" in sensor:
+        r = sensor[sensor.gpu.isin(gpus)].step_rise_90_ms.dropna() / 1000
+        if len(r):
+            M["PowSensorRiseMin"], M["PowSensorRiseMax"] = fmt(r.min(), 2), fmt(r.max(), 2)
+
+    cl = sw[sw.source == "closed"]
+    for phase, batch, k in [("decode", 1, "DecodeBOne"), ("decode", 64, "DecodeBSixFour"),
+                            ("prefill", 1, "PrefillBOne"), ("prefill", 64, "PrefillBSixFour")]:
+        x = cl[(cl.phase == phase) & (cl.x == batch)].dp_1s_frac_median
+        if len(x):
+            M[f"Pow{k}SwingMinPct"], M[f"Pow{k}SwingMaxPct"] = _pct(x.min()), _pct(x.max())
+    dec = cl[cl.phase == "decode"]
+    if not dec.empty:
+        peak = dec.loc[dec.groupby("gpu").dp_1s_frac_median.idxmax()]
+        M["PowDecodePeakSwingMinPct"], M["PowDecodePeakSwingMaxPct"] = (_pct(peak.dp_1s_frac_median.min()),
+                                                                       _pct(peak.dp_1s_frac_median.max()))
+        b = sorted(int(v) for v in peak.x.unique())
+        M["PowDecodePeakBatches"] = ", ".join(map(str, b[:-1])) + (" or " if len(b) > 1 else "") + str(b[-1])
+    op = sw[sw.source == "open"]
+    if not op.empty:
+        lo, hi = op.x.min(), op.x.max()
+        M["PowOpenLowLoad"], M["PowOpenHighLoad"] = _load(lo), _load(hi)
+        for x, k in [(lo, "Low"), (hi, "High")]:
+            v = op[op.x == x].dp_1s_frac_median
+            M[f"PowOpen{k}SwingMinPct"], M[f"PowOpen{k}SwingMaxPct"] = _pct(v.min()), _pct(v.max())
+    # fleet scale: 10,000 boards stepping together from idle into batch-64 decode (median over models/precisions)
+    d64 = pc[(pc.exp == "grid") & (pc.phase == "decode") & (pc.batch == 64) & pc.precision.isin(["bf16", "fp8", "int4"])]
+    if not d64.empty:
+        mw = d64.groupby("gpu").step_on_w.median() * 1e4 / 1e6
+        M["PowFleetMWMin"], M["PowFleetMWMax"] = fmt(mw.min(), 2), fmt(mw.max(), 2)
+
+    rows = []
+    for gpu in gpus:
+        g = st[st.gpu == gpu].iloc[0]
+        c = cl[cl.gpu == gpu].set_index(["phase", "x"]).dp_1s_frac_median
+        o = op[(op.gpu == gpu) & (op.x == op.x.max())].dp_1s_frac_median if not op.empty else pd.Series(dtype=float)
+        rows.append([GPU_LABEL.get(gpu, gpu), fmt(g.tdp_w, 3), f"{g.idle_w_min:.0f}--{g.idle_w_max:.0f}",
+                     f"{_pct(g.step_on_frac_min)}--{_pct(g.step_on_frac_max)}", fmt(g.rise_s_max, 2), fmt(g.fall_s_max, 2),
+                     fmt(g.settle_s_median, 2), _pct(c.get(("decode", 1))), _pct(c.get(("decode", 64))),
+                     _pct(c.get(("prefill", 1))), _pct(o.iloc[0]) if len(o) else "--"])
+    table(paper / "tables" / "power.tex",
+          ["GPU", "TDP (W)", "idle (W)", "step (\\%)", "rise (s)", "drop (s)", "settle (s)", "dec.\\ b1", "dec.\\ b64",
+           "pre.\\ b1", "open"], rows, "lrrrrrrrrrr",
+          "Power steps and swings from the 100\\,ms traces (main grid, both models, all precisions; open = E9 at the "
+          "highest offered load). Step = mean window power $-$ idle, as \\% of TDP. Rise = warmup start to 80\\% of the "
+          "step, drop = window end to 80\\% of the drop (maxima over runs); settle = window end until within 2\\% of TDP "
+          "of the idle floor (median). Swing columns: largest change between consecutive 1\\,s means within the window, "
+          "\\% of TDP (median over models and precisions). Times are upper bounds: the power reading itself needs about "
+          "1\\,s to reach 90\\% of a step (Table~\\ref{tab:sensor}).", "tab:power", wide=True)
+    (paper / "figures").mkdir(parents=True, exist_ok=True)
+    for f in (pw / "figures").glob("*.png"):
+        shutil.copy(f, paper / "figures" / f.name)
