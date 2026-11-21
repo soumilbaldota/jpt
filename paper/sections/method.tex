@@ -22,8 +22,9 @@ kernels vLLM selected are parsed from its startup log.
 \IfFileExists{../docs/figures/fig_methodology_hld.pdf}{%
 \begin{figure*}[t]\centering
 \includegraphics[width=0.92\textwidth]{../docs/figures/fig_methodology_hld.pdf}
-\caption{Measurement architecture: vLLM and the measurement process share one GPU job;
-energy is read out-of-band through NVML.}\label{fig:hld}\end{figure*}}{}
+\caption{Measurement architecture. One Slurm job holds the vLLM server and the Rust
+measurement process; the energy path (dashed) reads the board's sensor out-of-band through
+NVML, so measuring adds no work to the GPU.}\label{fig:hld}\end{figure*}}{}
 
 \subsection{Run protocol and metrics}
 One vLLM server is started per (GPU, model, precision). Against it we run every
