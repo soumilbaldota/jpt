@@ -8,18 +8,25 @@ batch no longer fits in the KV cache; Llama-3-8B stops at 4K prompts (8{,}192-to
 \label{fig:context}
 \end{figure*}
 The main grid fixes 1K-token prompts. Figure~\ref{fig:context} varies the prompt from 128 to
-\CtxGraniteMaxPrompt{} tokens. At batch~1 a \CtxGraniteMaxPrompt{} prompt raises Granite's BF16 \Jt{} by
-\CtxGraniteBfOneSixGrowthBOneMin--\CtxGraniteBfOneSixGrowthBOneMax$\times$ over a 1K prompt, and its INT4 \Jt{} by
-\CtxGraniteIntFourGrowthBOneMin--\CtxGraniteIntFourGrowthBOneMax$\times$: weight precision does not shrink the
-attention work or the cache reads that grow with the context, so the INT4 advantage falls from
-\CtxGranitePrecGainOneKMin--\CtxGranitePrecGainOneKMax$\times$ at 1K to
-\CtxGranitePrecGainMaxKMin--\CtxGranitePrecGainMaxKMax$\times$ at \CtxGraniteMaxPrompt. Batching also helps
-less: batch~16 is \CtxBatchGainOneKMin--\CtxBatchGainOneKMax$\times$ cheaper than batch~1 at 1K prompts but only
-\CtxBatchGainEightKMin--\CtxBatchGainEightKMax$\times$ at 8K, and memory ends batching early: in BF16 batch~64 fits
-only up to \CtxBfOneSixMaxPromptBSixFour{} prompts and batch~16 up to \CtxBfOneSixMaxPromptBOneSix{} (INT4 with an FP8
-cache: \CtxIntFourMaxPromptBSixFour{} and \CtxIntFourMaxPromptBOneSix). Short prompts work the other way: at batch~64,
-128-token prompts cost \CtxShortPromptBSixFourMin--\CtxShortPromptBSixFourMax$\times$ the 1K value. Prefill energy per
-prompt token is lowest around \CtxPrefillMinLenASixZeroZeroZero{} tokens and is
-\CtxPrefillMaxOverMinASixZeroZeroZero$\times$ (A6000) to \CtxPrefillMaxOverMinLFourZeros$\times$ (L40S) higher at
-\CtxGraniteMaxPrompt, the quadratic attention cost. For Llama-3-8B (4K at most), the growth from 1K to 4K at batch~1 is
-\CtxLlamaBfOneSixGrowthBOneMin--\CtxLlamaBfOneSixGrowthBOneMax$\times$ in BF16.
+\CtxGraniteMaxPrompt{} tokens. Longer prompts make every lever weaker.
+
+\emph{Precision.} At batch~1 a \CtxGraniteMaxPrompt{} prompt raises Granite's BF16 \Jt{} by
+\CtxGraniteBfOneSixGrowthBOneMin--\CtxGraniteBfOneSixGrowthBOneMax$\times$ over a 1K prompt, and its
+INT4 \Jt{} by \CtxGraniteIntFourGrowthBOneMin--\CtxGraniteIntFourGrowthBOneMax$\times$. Weight
+precision does not shrink the attention work or the cache reads that grow with the context, so
+the INT4 advantage falls from \CtxGranitePrecGainOneKMin--\CtxGranitePrecGainOneKMax$\times$ at 1K
+to \CtxGranitePrecGainMaxKMin--\CtxGranitePrecGainMaxKMax$\times$ at \CtxGraniteMaxPrompt.
+
+\emph{Batching.} Batch~16 is \CtxBatchGainOneKMin--\CtxBatchGainOneKMax$\times$ cheaper than
+batch~1 at 1K prompts but only \CtxBatchGainEightKMin--\CtxBatchGainEightKMax$\times$ at 8K. Memory
+also ends batching early: in BF16, batch~64 fits only up to \CtxBfOneSixMaxPromptBSixFour{}
+prompts and batch~16 up to \CtxBfOneSixMaxPromptBOneSix{} (INT4 with an FP8 cache:
+\CtxIntFourMaxPromptBSixFour{} and \CtxIntFourMaxPromptBOneSix).
+
+\emph{Short prompts and prefill.} Short prompts work the other way: at batch~64, 128-token
+prompts cost \CtxShortPromptBSixFourMin--\CtxShortPromptBSixFourMax$\times$ the 1K value. Prefill
+energy per prompt token is lowest around \CtxPrefillMinLenASixZeroZeroZero{} tokens and is
+\CtxPrefillMaxOverMinASixZeroZeroZero$\times$ (A6000) to \CtxPrefillMaxOverMinLFourZeros$\times$
+(L40S) higher at \CtxGraniteMaxPrompt, the quadratic attention cost. For Llama-3-8B (4K at most),
+the growth from 1K to 4K at batch~1 is \CtxLlamaBfOneSixGrowthBOneMin--\CtxLlamaBfOneSixGrowthBOneMax$\times$
+in BF16.

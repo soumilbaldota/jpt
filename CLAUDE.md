@@ -652,3 +652,15 @@ scripts/  env.sh, setup_python.sh, download_models.sh, verify_models.py, worker|
   histograms in GPU colors with run counts. Regenerated from results/analysis/runs.csv (756 runs, max 1.67%).
 * Not built: no pdflatex on this Mac (build via srun on Insomnia, CP15). Next: build, check appendix float placement
   (11 figures, mostly figure*), render pages.
+
+### 2026-11-21 — CP22: Fig. 1 redrawn; paper prose rewritten in a classic systems-paper voice
+* Fig. 1 (measurement architecture, `docs/figures/make_diagrams.py` `hld()`): job container, GPU layer, straight
+  arrows, one short line per box. Pushed to main as 20584ef.
+* User: commits go to **main**, author/committer `Soumil Baldota <soumilbaldot@gmail.com>`, one-line message, no
+  Co-Authored-By trailer.
+* Paper prose rewritten (all main-text sections; appendix unchanged): requirements-first methodology, contribution
+  list + roadmap in the intro, "Lessons from measuring GPU energy" + "Limitations" in the discussion. Every macro,
+  label, ref and \ifdefined guard kept (checked against the old files). Built here (TeX Live via apt): 21 pages,
+  0 undefined refs, 0 overfull boxes.
+* Open: the abstract prints "1.81--1.81x" (Ctx*PrecGainMaxK range collapses at N=1, see CP11); results_e10.tex still
+  has hand-typed numbers (474 W, 3.73/7.30 J, 0.435 J, 560 W, 23-25/13-14 ms, 4-19%) instead of macros.

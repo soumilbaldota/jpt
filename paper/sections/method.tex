@@ -1,22 +1,32 @@
-\section{Methodology}
+\section{Measurement Methodology}
 \label{sec:method}
+
+Our harness has three requirements. First, measuring must not perturb what is measured: the
+measurement process may not run work on the GPU. Second, every energy figure must be checked
+against an independent reading, so that a faulty sensor or a mis-sized window is caught rather
+than published. Third, every run must be reproducible and attributable: it records exactly
+which board, software and weights produced it. This section describes how the harness meets
+these requirements, the protocol each run follows, and the experiments we ran with it.
 
 \subsection{Measurement architecture}
 Each GPU job runs two processes (Fig.~\ref{fig:hld}). vLLM~0.30.0 serves the model through
 its OpenAI-compatible API. A separate measurement process, written in Rust, generates load
-and reads energy. It never creates a CUDA context, so it adds no work to the GPU, and it
-reads the board's energy out-of-band through NVML. The measurement process has three parts.
-\emph{Load generator:} $B$ closed-loop workers stream \texttt{/v1/completions} requests.
+and reads energy. It never creates a CUDA context, so it adds no work to the GPU; it reads the
+board's energy out-of-band through NVML. The measurement process has three parts.
+
+\emph{Load generator.} $B$ closed-loop workers stream \texttt{/v1/completions} requests.
 Prompts are 1{,}024 WikiText-103 tokens sent as token ids. \texttt{ignore\_eos} and
 \texttt{min\_tokens} force exactly 1{,}024 output tokens, and the server's usage report
 confirms both counts for every request. Per-token arrival times give TTFT and TPOT on the
 same monotonic clock as the power samples.
-\emph{Energy meter:} a Zeus~\cite{you2023zeus} window over the measured interval gives the
+
+\emph{Energy meter.} A Zeus~\cite{you2023zeus} window over the measured interval gives the
 headline energy. The raw NVML total-energy counter is read at the same window edges, and a
 background thread samples \texttt{nvmlDeviceGetPowerUsage} (and the instantaneous-power
-field where the driver has it) every 100\,ms, giving an independent integrated estimate.
-\emph{Server scraper:} it polls vLLM's \texttt{/metrics} every second to confirm that the
-running batch equals $B$ with no queueing or preemption. The KV-cache capacity and the
+field where the driver has it) every 100\,ms, which gives an independent integrated estimate.
+
+\emph{Server scraper.} It polls vLLM's \texttt{/metrics} every second to confirm that the
+running batch equals $B$, with no queueing or preemption. The KV-cache capacity and the
 kernels vLLM selected are parsed from its startup log.
 
 \IfFileExists{../docs/figures/fig_methodology_hld.pdf}{%
@@ -27,10 +37,10 @@ measurement process; the energy path (dashed) reads the board's sensor out-of-ba
 NVML, so measuring adds no work to the GPU.}\label{fig:hld}\end{figure*}}{}
 
 \subsection{Run protocol and metrics}
-One vLLM server is started per (GPU, model, precision). Against it we run every
-(repetition, batch, phase), shuffling the batch order in each repetition so thermal drift
-is not aliased onto batch size. Each run measures 15\,s of idle power with the model loaded,
-runs one unmeasured warmup wave at the run's concurrency, then a measured window of at least
+We start one vLLM server per (GPU, model, precision) and run every (repetition, batch, phase)
+against it. The batch order is shuffled in each repetition so that thermal drift is not
+aliased onto batch size. Each run measures 15\,s of idle power with the model loaded, runs one
+unmeasured warmup wave at the run's concurrency, and then a measured window of at least
 120\,s. The number of requests per worker is fixed once the first request completes, and it
 is extended only before any worker has finished. The window therefore holds only whole
 requests, every worker issues the same number, and energy and token counts cover exactly the
@@ -41,106 +51,153 @@ Each cell is repeated three times. We report
 \text{idle-subtracted} &= (E - P_\text{idle}T)/N_\text{out},\\
 \text{decode-only} &= (E - n_\text{req}E_\text{prefill})/N_\text{out},
 \end{align*}
-where $E_\text{prefill}$ is the per-request energy of the matching prefill-only run (not
-idle-subtracted, so decode-only includes idle power the same way $E$ does). We also report
+where $E_\text{prefill}$ is the per-request energy of the matching prefill-only run. It is not
+idle-subtracted, so decode-only includes idle power in the same way $E$ does. We also record
 throughput, TTFT, TPOT, mean power, clocks, temperature and memory.
 
 \paragraph{Validity rule.} A run enters the analysis only if (a)~the integrated 100\,ms trace
 agrees with the NVML counter within 5\%, (b)~every request returned exactly the configured
 prompt and output tokens (1{,}024 each in the main grid), and (c)~the window lasted at least
-120\,s. Excluded runs are listed, never edited.
+120\,s. Runs that fail are listed, never edited.
 
 \subsection{Sensor validation}
-Following Yang et~al.~\cite{yang2024nvml}, the first job on each GPU type characterises the
-sensor with a synthetic BF16 matmul load before any serving. The tests cover counter-vs-trace
-agreement at idle and steady load, the update period of the power reading, the
-instantaneous-power field and the energy counter, the step response (which reveals the
-averaging window), and square-wave loads with periods from 10\,ms to 2\,s. Every job also
-records a 45\,s \emph{board fingerprint}: idle power and energy per fixed $4096^3$ matmul. This
-quantifies board-to-board variation within a GPU type, because different (model,
-precision) groups may run on different physical boards.
+We do not trust the sensor until we have tested it. Following Yang et~al.~\cite{yang2024nvml},
+the first job on each GPU type characterizes the sensor with a synthetic BF16 matmul load
+before any serving. The tests cover counter-vs-trace agreement at idle and at steady load, the
+update period of the power reading, of the instantaneous-power field and of the energy
+counter, the step response (which reveals the averaging window), and square-wave loads with
+periods from 10\,ms to 2\,s. Every job also records a 45\,s \emph{board fingerprint}: idle
+power and the energy of a fixed $4096^3$ matmul. Different (model, precision) groups may run
+on different physical boards, and the fingerprint tells us how much boards of one type differ.
 
 \subsection{Models, precisions and GPUs}
-\emph{Models.} Granite-3.3-8B-Instruct (the NorthPole rack paper's
-model~\cite{debole2025northpole}) and Llama-3-8B (WaferLLM's model~\cite{he2025waferllm}),
-at pinned revisions with SHA-256-verified weights.
+\emph{Models.} Granite-3.3-8B-Instruct is the model of the NorthPole rack
+paper~\cite{debole2025northpole}, and Llama-3-8B is WaferLLM's~\cite{he2025waferllm}. We use
+both at pinned revisions with SHA-256-verified weights.
+
 \emph{Precisions.} BF16; FP8 (dynamic per-token W8A8, from llm-compressor); and INT4 weights
 (GPTQ~\cite{frantar2023gptq} W4A16, group size 128, 512 UltraChat calibration samples, Marlin
-kernels) with an 8-bit (FP8) KV cache. FP8 runs as W8A8 on GPUs with FP8 tensor cores, but
-as weight-only FP8 (Marlin) on the Ampere RTX A6000. The FP8 effect is therefore reported
-per GPU and never pooled. An ablation (E5) serves the INT4 weights with a 16-bit KV cache to
-separate the weight effect from the KV effect.
-\emph{GPUs.} The proposal paired an L4 with an RTX A6000, but our cluster (Columbia
-Insomnia) has no L4. Measurement jobs therefore take whichever supported GPU is free and
-detect its type (RTX A6000, L40S, L40, H100 PCIe, RTX PRO 6000 Blackwell). One (GPU,
-model, precision) group always runs on a single board. In the time available, groups ran on the
-RTX A6000, L40S and L40 (\GpuList); RTX PRO 6000 and H100 workers were queued but never
-scheduled, and those cards appear only in the sensor tests. The A6000 is the anchor for GPU
-ratios. Server settings are pinned on every GPU: \texttt{max\_model\_len}\,=\,2{,}176,
-\texttt{max\_num\_seqs}\,=\,64, \texttt{max\_num\_batched\_tokens}\,=\,8{,}192, prefix caching
-off, and 90\% memory utilisation. Batches above a GPU's KV-cache capacity are skipped and
-replaced by the largest batch that fits.
+kernels) with an 8-bit (FP8) KV cache. FP8 runs as W8A8 on GPUs with FP8 tensor cores, but as
+weight-only FP8 (Marlin) on the Ampere RTX A6000. We therefore report the FP8 effect per GPU
+and never pool it. An ablation (E5) serves the INT4 weights with a 16-bit KV cache to separate
+the weight effect from the KV effect.
+
+\emph{GPUs.} The proposal paired an L4 with an RTX A6000, but our cluster (Columbia Insomnia)
+has no L4. Measurement jobs therefore take whichever supported GPU is free and detect its type
+(RTX A6000, L40S, L40, H100 PCIe, RTX PRO 6000 Blackwell). One (GPU, model, precision) group
+always runs on a single board. In the time available, groups ran on the RTX A6000, L40S and
+L40 (\GpuList). RTX PRO 6000 and H100 workers were queued but never scheduled, so those cards
+appear only in the sensor tests. The A6000 is the anchor for GPU ratios. Server settings are
+pinned on every GPU: \texttt{max\_model\_len}\,=\,2{,}176, \texttt{max\_num\_seqs}\,=\,64,
+\texttt{max\_num\_batched\_tokens}\,=\,8{,}192, prefix caching off, and 90\% memory
+utilization. A batch above a GPU's KV-cache capacity is skipped and replaced by the largest
+batch that fits.
 
 \subsection{Workload extensions (E7--E13)}
 \label{sec:extmethod}
-The main grid fixes one workload, two 8B models and one serving engine. Further experiments vary the workload (E7--E11), the model size (E12) and the serving engine (E13) with the same run protocol,
-validity rule and three repetitions; cells that do not fit in the KV cache are skipped.
-\emph{Context length (E7):} prompts of $2^7$ to $2^{16}$ tokens with 1{,}024 output tokens, BF16 and
-INT4, batches 1, 16 and 64, decode and prefill-only. Every length has its own seeded WikiText
-prompt pool, and \texttt{max\_model\_len} is 66{,}560. Llama-3-8B's 8{,}192-token context limits it
-to 4K prompts.
-\emph{Output length (E8):} 1{,}024-token prompts with 128 to 4{,}096 output tokens, BF16, batches 1,
-16 and 64.
-\emph{Open-loop arrivals (E9):} instead of $B$ closed-loop workers, requests arrive as a Poisson
-process at a fraction (1/16 to 0.9) of the configuration's capacity, taken as its request
-throughput at batch~64 in E3. Arrivals start 90\,s before the measured window, which lasts 180\,s,
-or longer if needed for 48 expected arrivals. After the window, arrivals continue until every
-request that arrived inside it has finished, and \Jt{} divides the window's energy by the output
-tokens emitted inside the window (from per-token timestamps). A run whose drain exceeds 900\,s is
-invalid. The concurrency we report is the time-weighted number of requests in flight. For a given
-repetition and load, every GPU and model sees the same sequence of arrival gaps scaled to its rate,
-so comparisons across them are paired.
-\emph{Tensor parallelism (E10):} the BF16 models on two RTX A6000s in one node (TP\,=\,2); energy is
-the sum over both boards (Zeus and NVML).
-\emph{Mixture of experts (E11):} Qwen3-30B-A3B~\cite{qwen3} (30.5\,B parameters, 3.3\,B active per
-token) on one card in FP8 and INT4. Its BF16 weights (61\,GB) need two cards and run in E10. We
-use Qwen's official checkpoints, not our own llm-compressor recipe: FP8 with 128$\times$128 block
-scales and dynamic activations (router and output layer kept in 16 bits), and GPTQ INT4 with group
-size 128, served with the same FP8 KV cache as our INT4 models. Our project file system was at its
-quota, so each job downloads these weights to node-local disk and checks them against pinned
-SHA-256 digests before serving.
-\emph{Model size sweep (E12):} Qwen2.5-Instruct at 0.5B, 1.5B and 3B parameters in BF16 and INT4 (W4A16 GPTQ, our recipe), with the main-grid workload, batches, phases and repetitions, on the RTX A6000 and the L40S; the 8B points are the main-grid cells of the same GPUs and the MoE points come from E11. vLLM did not start on the RTX PRO 6000 (a segfault while loading a compiled kernel), so E12 has no Blackwell cells. Cold vLLM starts took up to 25\,min on the shared file system, so E12 waits up to 1\,h for a server; this affects only startup, not the measured windows.
-\emph{Serving engine (E13):} the main-grid workload, batches, phases and repetitions, served in BF16 from the same weights by SGLang~0.5.19 and llama.cpp (release b12189), on Qwen2.5-0.5B, Qwen2.5-1.5B and Llama-3-8B, on the RTX A6000 and the L40S. The vLLM cells are the E12 runs (Qwen2.5) and the main-grid runs (Llama-3-8B) on the same GPU types with the same harness. Each vLLM server setting is mapped to the engine's equivalent where one exists (2{,}176 tokens of context per request, 64 concurrent requests, no prefix cache, seed~0; for SGLang also the 8{,}192-token prefill budget and the 90\% KV memory fraction), and everything else stays at the engine's defaults. SGLang uses the same PyTorch and FlashInfer builds as vLLM. llama.cpp is built from source for both GPUs with CUDA~12.9 and reads the weights as a BF16 GGUF file made by its own converter; as by default, it keeps a separate KV cache per request slot and samples on the CPU. Two llama.cpp settings differ from its defaults. Its HTTP layer closed the connection after every streamed response without announcing it, so a client that reuses connections lost requests; our build marks these responses \texttt{Connection: close} and raises the keep-alive limits (HTTP layer only). And its scheduler fills each step's logical batch (default 2{,}048 tokens, two of our prompts) from its request slots in slot order, not arrival order, so in a closed loop the slots freed first are refilled and served first: at prefill batch~64, three slots served about 68{,}000 requests in 20\,min while the other 61 requests waited, and the run never ended. We set the logical batch to the KV size (139{,}264 tokens), so every waiting prompt joins the next step; the physical batch (512 tokens per forward pass) is unchanged. The \NEngineRetiredLlamacpp{} runs made with the default logical batch are kept but not analysed, as are the \NEngineRetiredHf{} runs of an earlier E13 design that served the models with a HuggingFace Transformers backend. Two ablations each change one engine setting: SGLang with decode CUDA graphs captured up to batch~64 (its default on 48\,GB cards stops at 32), at decode batch~64; and llama.cpp with its experimental GPU sampling (\texttt{--backend-sampling}) instead of CPU sampling, at decode batches 1, 16 and 64.\ifdefined\ReadyFramework\else{} E13 is not yet complete, and its results are not reported here.\fi
+The main grid fixes one workload, two 8B models and one serving engine. Further experiments
+vary the workload (E7--E11), the model size (E12) and the serving engine (E13). They use the
+same run protocol, validity rule and three repetitions; cells that do not fit in the KV cache
+are skipped.
+
+\emph{Context length (E7).} Prompts of $2^7$ to $2^{16}$ tokens with 1{,}024 output tokens,
+BF16 and INT4, batches 1, 16 and 64, decode and prefill-only. Every length has its own seeded
+WikiText prompt pool, and \texttt{max\_model\_len} is 66{,}560. Llama-3-8B's 8{,}192-token
+context limits it to 4K prompts.
+
+\emph{Output length (E8).} 1{,}024-token prompts with 128 to 4{,}096 output tokens, BF16,
+batches 1, 16 and 64.
+
+\emph{Open-loop arrivals (E9).} Instead of $B$ closed-loop workers, requests arrive as a
+Poisson process at a fraction (1/16 to 0.9) of the configuration's capacity, defined as its
+request throughput at batch~64 in E3. Arrivals start 90\,s before the measured window, which
+lasts 180\,s, or longer if needed for 48 expected arrivals. After the window, arrivals
+continue until every request that arrived inside it has finished. \Jt{} divides the window's
+energy by the output tokens emitted inside the window (from per-token timestamps). A run whose
+drain exceeds 900\,s is invalid. The concurrency we report is the time-weighted number of
+requests in flight. For a given repetition and load, every GPU and model sees the same
+sequence of arrival gaps scaled to its rate, so comparisons across them are paired.
+
+\emph{Tensor parallelism (E10).} The BF16 models on two RTX A6000s in one node (TP\,=\,2).
+Energy is the sum over both boards (Zeus and NVML).
+
+\emph{Mixture of experts (E11).} Qwen3-30B-A3B~\cite{qwen3} (30.5\,B parameters, 3.3\,B active
+per token) on one card in FP8 and INT4. Its BF16 weights (61\,GB) need two cards and run in
+E10. We use Qwen's official checkpoints rather than our own llm-compressor recipe: FP8 with
+128$\times$128 block scales and dynamic activations (router and output layer kept in 16 bits),
+and GPTQ INT4 with group size 128, served with the same FP8 KV cache as our INT4 models. Our
+project file system was at its quota, so each job downloads these weights to node-local disk
+and checks them against pinned SHA-256 digests before serving.
+
+\emph{Model size (E12).} Qwen2.5-Instruct at 0.5B, 1.5B and 3B parameters in BF16 and INT4
+(W4A16 GPTQ, our recipe), with the main-grid workload, batches, phases and repetitions, on the
+RTX A6000 and the L40S. The 8B points are the main-grid cells of the same GPUs, and the MoE
+points come from E11. vLLM did not start on the RTX PRO 6000 (it segfaulted while loading a
+compiled kernel), so E12 has no Blackwell cells. Cold vLLM starts took up to 25\,min on the
+shared file system, so E12 waits up to 1\,h for a server; this affects only startup, not the
+measured windows.
+
+\emph{Serving engine (E13).} The main-grid workload, batches, phases and repetitions, served
+in BF16 from the same weights by SGLang~0.5.19 and llama.cpp (release b12189), on
+Qwen2.5-0.5B, Qwen2.5-1.5B and Llama-3-8B, on the RTX A6000 and the L40S. The vLLM cells are
+the E12 runs (Qwen2.5) and the main-grid runs (Llama-3-8B) on the same GPU types with the same
+harness. We map each vLLM server setting to the engine's equivalent where one exists (2{,}176
+tokens of context per request, 64 concurrent requests, no prefix cache, seed~0; for SGLang
+also the 8{,}192-token prefill budget and the 90\% KV memory fraction) and leave everything
+else at the engine's defaults. SGLang uses the same PyTorch and FlashInfer builds as vLLM.
+llama.cpp is built from source for both GPUs with CUDA~12.9 and reads the weights as a BF16
+GGUF file made by its own converter. As by default, it keeps a separate KV cache per request
+slot and samples on the CPU.
+
+Two llama.cpp settings differ from its defaults, and both fix problems that would otherwise
+have invalidated the comparison. First, its HTTP layer closed the connection after every
+streamed response without announcing it, so a client that reuses connections lost requests.
+Our build marks these responses \texttt{Connection: close} and raises the keep-alive limits;
+the change touches only the HTTP layer. Second, its scheduler fills each step's logical batch
+(default 2{,}048 tokens, two of our prompts) from its request slots in slot order, not arrival
+order. In a closed loop the slots freed first are refilled and served first: at prefill
+batch~64, three slots served about 68{,}000 requests in 20\,min while the other 61 requests
+waited, and the run never ended. We set the logical batch to the KV size (139{,}264 tokens),
+so every waiting prompt joins the next step; the physical batch (512 tokens per forward pass)
+is unchanged. The \NEngineRetiredLlamacpp{} runs made with the default logical batch are kept
+but not analyzed, as are the \NEngineRetiredHf{} runs of an earlier E13 design that served the
+models with a HuggingFace Transformers backend. Two ablations each change one engine setting:
+SGLang with decode CUDA graphs captured up to batch~64 (its default on 48\,GB cards stops at
+32), at decode batch~64; and llama.cpp with its experimental GPU sampling
+(\texttt{--backend-sampling}) instead of CPU sampling, at decode batches 1, 16 and
+64.\ifdefined\ReadyFramework\else{} E13 is not yet complete, and its results are not reported here.\fi
 
 \subsection{Analysis}
 \emph{Q1.} For each model, the effect of a factor is the ratio of \Jt{} between its worst and
-best setting. It is computed separately in every cell where the other two factors are fixed,
-and we report the median and range across cells, so interactions stay visible. Each cell
-value is the mean of its valid repetitions, and the ratio's relative uncertainty propagates
-the cells' coefficients of variation. We also give each GPU's \Jt{} relative to the A6000 at
-the same model, precision and batch. An exact three-player Shapley split in log space
-attributes the total change from A6000\,$\cdot$\,BF16\,$\cdot$\,batch~1 to any fully
-measured target to the three levers, independent of the order in which they are applied. A
-log-linear main-effects fit gives multiplicative effects, and its $R^2$ shows how close to
-multiplicative the levers are.
+best setting. We compute it separately in every cell where the other two factors are fixed and
+report the median and range across cells, so interactions stay visible. Each cell value is the
+mean of its valid repetitions, and the ratio's relative uncertainty propagates the cells'
+coefficients of variation. We also give each GPU's \Jt{} relative to the A6000 at the same
+model, precision and batch. An exact three-player Shapley split in log space attributes the
+total change from A6000\,$\cdot$\,BF16\,$\cdot$\,batch~1 to any fully measured target to the
+three levers, independent of the order in which they are applied. A log-linear main-effects
+fit gives multiplicative effects, and its $R^2$ shows how close to multiplicative the levers
+are.
+
 \emph{Q2.} For each published figure we choose our run with the same model if one exists
 (Granite for NorthPole, Llama-3-8B for WaferLLM), then the closest precision and batch. We
 list the published value with its boundary (chip, card, server, facility), precision, batch
-and power source (measured, rated or provisioned) next to ours and the ratio, without
-correcting for any difference.
+and power source (measured, rated or provisioned) next to ours and the ratio. We do not
+correct for any difference.
 
 \paragraph{Reproducibility.}
 Every run records the GPU UUID, host, driver, package versions, the vLLM command, the kernel
 lines from vLLM's log and the harness's git commit. Python environments are locked
-(\texttt{envs/*.lock.txt}), the Rust harness by \texttt{Cargo.lock}, the model weights by revision
-and SHA-256, and the prompts by seed and SHA-256. The runs come from \NHarnessCommits{} harness
-commits (\HarnessCommits). Between them only the prefill window sizing, the sampler environment
-variable and worker safety checks changed, none of which alters what a run measures.
-\NDirtyRuns{} runs were started while unrelated files were uncommitted: analysis code, or Rust
-edits not yet compiled into the running binary. We checked against the commit history that the
-measurement code of every run equals its recorded commit.
+(\texttt{envs/*.lock.txt}), the Rust harness by \texttt{Cargo.lock}, the model weights by
+revision and SHA-256, and the prompts by seed and SHA-256. The runs come from
+\NHarnessCommits{} harness commits (\HarnessCommits). Between them only the prefill window
+sizing, the sampler environment variable and worker safety checks changed, none of which
+alters what a run measures. \NDirtyRuns{} runs were started while unrelated files were
+uncommitted: analysis code, or Rust edits not yet compiled into the running binary. We checked
+against the commit history that the measurement code of every run equals its recorded commit.
 \ifdefined\NExtRuns The \NExtRuns{} extension runs (E7--E13) used \ExtBinariesPhrase{}
 (SHA-256 \ExtBinaries\ldots); \NExtDirtyRuns{} of them started while files were uncommitted
-(\ExtDirtyFiles). Besides analysis code and configuration files, these include one harness edit, built into the
-E12/E13 binary and committed afterwards: an optional server executable, which E13 uses to start SGLang
-and llama.cpp. E12 starts the default vLLM executable, so the edit does not change what its runs measure.\fi
+(\ExtDirtyFiles). Besides analysis code and configuration files, these include one harness
+edit, built into the E12/E13 binary and committed afterwards: an optional server executable,
+which E13 uses to start SGLang and llama.cpp. E12 starts the default vLLM executable, so the
+edit does not change what its runs measure.\fi

@@ -6,7 +6,7 @@ Fig.~\ref{fig:jpt} plots it against batch size. Across the grid, \Jt{} spans
 \JSpan$\times$, from \JMax\,J (\JMaxCell) to \JMin\,J (\JMinCell). Repetitions agree closely:
 the median coefficient of variation over the three repetitions of a cell is \CvMedianPct\%.
 Table~\ref{tab:factors} and Fig.~\ref{fig:factors} summarize the worst/best ratio of each
-factor with the other two fixed.
+factor with the other two fixed. Four observations stand out.
 
 \IfFileExists{tables/j_per_token.tex}{\input{tables/j_per_token}}{}
 
@@ -28,10 +28,11 @@ cells; bar: range.}\label{fig:factors}
 \paragraph{Batching is the largest lever.}
 Going from 1 to 64 concurrent requests reduces \Jt{} by \BatchOneToSixtyFourMedian$\times$
 (median over GPU, model and precision; range
-\BatchOneToSixtyFourMin--\BatchOneToSixtyFourMax$\times$). At batch~1, every decode step reads
-all weights to produce one token. At batch~64 the same read serves 64 tokens, so throughput
-rises far faster than power and energy per token falls almost in proportion. The cost is
-latency: TPOT grows with batch size (Fig.~\ref{fig:tradeoff}).
+\BatchOneToSixtyFourMin--\BatchOneToSixtyFourMax$\times$). The mechanism is simple. At
+batch~1, every decode step reads all the weights to produce one token. At batch~64 the same
+read serves 64 tokens, so throughput rises far faster than power, and energy per token falls
+almost in proportion. The price is latency: TPOT grows with batch size
+(Fig.~\ref{fig:tradeoff}).
 
 \paragraph{Precision helps most where batching helps least.}
 Relative to BF16, INT4 weights with an 8-bit KV cache cut \Jt{} by
@@ -39,26 +40,26 @@ Relative to BF16, INT4 weights with an 8-bit KV cache cut \Jt{} by
 at batch~64. FP8 cuts it by \FpEightGainBOneMedian$\times$ and \FpEightGainBSixFourMedian$\times$.
 Two mechanisms shrink the gain at large batch. First, once the weight read is amortized over
 many tokens, shrinking it saves less, while KV-cache traffic and activation compute grow with
-the batch. Second, prefill gains less from low-bit weights than decode, and on the A6000 nothing
-at all. Its weight-only kernels dequantize to 16 bits for the matrix multiplies, so prefill
-energy per prompt relative to BF16 is \PrefillFpEightRatioASixZeroZeroZero$\times$ with FP8 and
-\PrefillIntFourRatioASixZeroZeroZero$\times$ with INT4 (medians). On the Ada cards, FP8 runs
-prefill on FP8 tensor cores (\PrefillFpEightRatioLFourZeros$\times$ on the L40S,
-\PrefillFpEightRatioLFourZero$\times$ on the L40), and INT4 also lowers it
-(\PrefillIntFourRatioLFourZeros$\times$ and \PrefillIntFourRatioLFourZero$\times$). Prefill's share
-of a request's energy grows from at most \PrefillShareBOneMaxPct\% at batch~1 to up to
-\PrefillShareMaxPct\% at batch~64, so this dilutes the precision gain most at large batch.
-Low precision also costs no latency here. In every panel of Fig.~\ref{fig:tradeoff} the INT4
-curves lie below and to the left of FP8 and BF16, so on these GPUs INT4 is never worse on either
-energy or time per token at any batch size.
+the batch. Second, prefill gains less from low-bit weights than decode does, and on the A6000
+it gains nothing. The A6000's weight-only kernels dequantize to 16 bits for the matrix
+multiplies, so its prefill energy per prompt relative to BF16 is
+\PrefillFpEightRatioASixZeroZeroZero$\times$ with FP8 and \PrefillIntFourRatioASixZeroZeroZero$\times$
+with INT4 (medians). On the Ada cards, FP8 runs prefill on FP8 tensor cores
+(\PrefillFpEightRatioLFourZeros$\times$ on the L40S, \PrefillFpEightRatioLFourZero$\times$ on the
+L40), and INT4 also lowers it (\PrefillIntFourRatioLFourZeros$\times$ and
+\PrefillIntFourRatioLFourZero$\times$). Prefill's share of a request's energy grows from at most
+\PrefillShareBOneMaxPct\% at batch~1 to up to \PrefillShareMaxPct\% at batch~64, so this dilutes
+the precision gain most at large batch. Low precision costs no latency here: in every panel of
+Fig.~\ref{fig:tradeoff} the INT4 curves lie below and to the left of FP8 and BF16. On these
+GPUs, INT4 is never worse on either energy or time per token at any batch size.
 
 \input{sections/results_gpu}
 
 \paragraph{The levers are close to multiplicative.}
 A log-linear main-effects model (model, GPU, precision and batch as categorical factors)
 explains $R^2=\MainEffectsRTwo$ of the variance of $\log$\,\Jt{}. The deviations are the
-interactions above, mainly precision$\times$batch. Table~\ref{tab:shapley} gives the exact
-Shapley split of the reduction from \mbox{A6000$\cdot$BF16$\cdot$batch~1} to the most
+interactions described above, mainly precision$\times$batch. Table~\ref{tab:shapley} gives the
+exact Shapley split of the reduction from \mbox{A6000$\cdot$BF16$\cdot$batch~1} to the most
 efficient configurations. For \ShapTopModel{}, moving to \ShapTopTarget{} cuts \Jt{} by
 \ShapTopTotal$\times$, which splits into batching \ShapTopBatch$\times$, precision
 \ShapTopPrecision$\times$ and GPU \ShapTopGpu$\times$. Equivalently, batching accounts for

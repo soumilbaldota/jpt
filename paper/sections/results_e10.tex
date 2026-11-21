@@ -6,22 +6,22 @@
 and single-card execution ($\mathrm{TP}=1$, solid), both in BF16.}
 \label{fig:tp}
 \end{figure}
-Serving across multiple GPUs splits the model's weights and attention heads but requires inter-GPU
-communication (all-reduce over PCIe) and powers multiple boards. Figure~\ref{fig:tp} compares
-two-way tensor parallelism ($\mathrm{TP}=2$, energy summed across both RTX A6000 GPUs) against
-single-card execution ($\mathrm{TP}=1$) on the dense BF16 models.
+Tensor parallelism splits the weights and attention heads across GPUs, at the price of
+inter-GPU communication (all-reduce over PCIe) and a second powered board.
+Figure~\ref{fig:tp} compares two-way tensor parallelism ($\mathrm{TP}=2$, energy summed across
+both RTX A6000s) with single-card execution ($\mathrm{TP}=1$) on the dense BF16 models.
 
-Across all batches and dense models, $\mathrm{TP}=2$ increases \Jt{} by only
-\TpOverOneAllMin--\TpOverOneAllMax$\times$ (median \TpOverOneAllMedian$\times$) over $\mathrm{TP}=1$.
-At batch~1, the communication overhead is minimal, so \Jt{} grows by only
-\TpOverOneBOneMin--\TpOverOneBOneMax$\times$ while per-token latency falls by nearly half
-(p50 TPOT drops from 23--25\,ms to 13--14\,ms). At batch~64, all-reduce communication on the PCIe bus
-takes a slightly larger relative toll, raising \Jt{} by
+The energy cost is modest. Across all batches and dense models, $\mathrm{TP}=2$ raises \Jt{} by
+\TpOverOneAllMin--\TpOverOneAllMax$\times$ (median \TpOverOneAllMedian$\times$). At batch~1 the
+communication overhead is small: \Jt{} grows by \TpOverOneBOneMin--\TpOverOneBOneMax$\times$ while
+per-token latency nearly halves (p50 TPOT drops from 23--25\,ms to 13--14\,ms). At batch~64 the
+all-reduces over PCIe take a larger share of each step and raise \Jt{} by
 \TpOverOneBSixFourMin--\TpOverOneBSixFourMax$\times$ (median \TpOverOneBSixFourMedian$\times$).
-Tensor parallelism thus imposes only a modest energy penalty (4--19\%) while halving decode latency.
+Tensor parallelism therefore costs 4--19\% more energy per token and buys about half the decode
+latency.
 
-Furthermore, tensor parallelism enables serving models too large for a single card's memory.
-The 61\,GB BF16 weights of the MoE model Qwen3-30B-A3B cannot fit on a single 48\,GB A6000. Under
-$\mathrm{TP}=2$, it draws 474\,W total at batch~1 and achieves 3.73\,J/token---about half the 7.30\,J/token of
-Llama-3-8B under the same two-card setup, reflecting its 3.3\,B active parameters per token. At batch~64,
-it reaches 0.435\,J/token (560\,W total board power).
+It also makes possible models that do not fit on one card. The 61\,GB BF16 weights of the MoE
+model Qwen3-30B-A3B cannot fit on a single 48\,GB A6000. Under $\mathrm{TP}=2$ it draws 474\,W
+in total at batch~1 and uses 3.73\,J/token, about half the 7.30\,J/token of Llama-3-8B in the
+same two-card setup, reflecting its 3.3\,B active parameters per token. At batch~64 it reaches
+0.435\,J/token at 560\,W of total board power.
