@@ -182,11 +182,13 @@ a page table withP =8 pages, and apage size =4 tokens.
 On the left, the KV pages allocation is shown for the prompt and
 generated tokens. On the right, the mask encoding vector sent
 from the runtime to the LPU is shown per timestep.
-	  	  
+	  	 
+ 
 		
 
 	
-		
+
+		
 &"
 		
 	
@@ -199,11 +201,13 @@ from the runtime to the LPU is shown per timestep.
 %"!!""
 $"'&"!
  #
-	  	  
+	  	 
+ 
 		
 
 	
-		
+
+		
 &"
 "!%"!!!%"
 $"'&"!
@@ -217,7 +221,8 @@ requests and 2K sampled requests.
  
 	 
 	 
-	 
+	
+ 
 	
 '#&*$' *$
 		
@@ -239,7 +244,8 @@ requests and 2K sampled requests.
  
 	 
 	 
-	 
+	
+ 
 	
 '#&*$' *$
 '&*'&"& &*'$
