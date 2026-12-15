@@ -36,3 +36,4 @@ report/*.log
 report/*.bbl
 report/*.blg
 report/*.out
+*.pdf
