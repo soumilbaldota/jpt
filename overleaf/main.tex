@@ -986,7 +986,7 @@
 % ============================================================
 
 
-\title{Separating Sources of Energy Efficiency in LLM Inference:\\Comparing Hardware, Precision, and Batching%
+\title{Isolating Energy Sources in LLM Inference%
 \thanks{COMS E6998-008 Scaling LLMs: Systems, Optimization, and Emerging Paradigms, Fall 2026, Columbia University (Team [TXX]). Code, configs, and raw logs: \url{https://github.com/soumilbaldota/jpt}.}}
 
 \author{%
@@ -1008,124 +1008,57 @@ as8008@columbia.edu}
 
 % --- BEGIN sections/abstract ---
 \begin{abstract}
-The energy an LLM spends per generated token depends on three levers: the hardware, the
-numeric precision, and how many requests share the GPU. Published claims usually change all
-three at once and measure at different boundaries, so it is hard to tell which lever produced
-a saving. This paper separates them. We built a measurement harness that drives vLLM from a
-separate process, reads board energy out-of-band through NVML, and cross-checks every run
-against an independent power trace. With it we measured Granite-3.3-8B and Llama-3-8B over a
-full grid of GPU (RTX A6000, L40S, L40), precision (BF16, FP8, INT4 weights) and batch size
-(1--64) with fixed 1{,}024-token prompts and outputs: \NValid{} runs, every one of which passes
-a 5\% agreement check between the energy counter and the trace.
+The energy an LLM spends per generated token depends on three things: the hardware, the numeric precision, and how many requests share the GPU. Existing benchmarks often vary all three simultaneously while measuring power across inconsistent boundaries, making it difficult to isolate which choice actually drives efficiency. This paper differentiates between them: we built a measurement harness that runs vLLM from a separate process, reads board energy through the NVIDIA Management Library (NVML) without touching the GPU, and checks every run against an independent power trace. Using this harness, we evaluate Granite and Llama across three GPUs, three precisions, and varying batch sizes on a fixed workload.
 
-Batching is by far the largest lever (\BatchOneToSixtyFourMedian$\times$ median from batch 1 to
-64), followed by precision (median worst/best \PrecisionAllMedian$\times$) and GPU generation
-(\GpuAllMedian$\times$). An exact Shapley split attributes \ShapTopBatchSharePct\% of the
-\ShapTopTotal$\times$ reduction to the most efficient configuration to batching,
-\ShapTopPrecisionSharePct\% to precision and \ShapTopGpuSharePct\% to hardware. The levers
-interact: low-bit weights save \IntFourGainBOneMedian$\times$ at batch~1 but only
-\IntFourGainBSixFourMedian$\times$ at batch~64, and FP8 tensor cores pay off only once batching
-has amortized the weight reads. The split also depends on the workload%
-\ifdefined\ReadyContext: a \CtxGraniteMaxPrompt{} prompt raises batch-1 BF16 energy per token
-\CtxGraniteBfOneSixGrowthBOneMin--\CtxGraniteBfOneSixGrowthBOneMax$\times$ and shrinks the INT4 advantage to
-\CtxGranitePrecGainMaxKMin--\CtxGranitePrecGainMaxKMax$\times$\fi%
-\ifdefined\ReadyOpen; under Poisson arrivals energy per token follows the concurrency
-the load produces, so at \OpenLowLoad{} of capacity a token costs
-\OpenLowLoadPenaltyMin--\OpenLowLoadPenaltyMax$\times$ as much as at \OpenHighLoad\fi%
-\ifdefined\SloTwoFivePrecRatioMedian; a 25\,ms p90 per-token latency target caps the batch for
-BF16 more than for INT4, widening the precision gap to a median \SloTwoFivePrecRatioMedian$\times$\fi%
-\ifdefined\ReadyModelSize; from 0.5B to 8B dense parameters, energy per token grows slightly less than linearly with size and the batch-1 INT4 gain grows with size (\ModelSizeLFourZerosQwenTwoFiveZeroFivebIntGainBOne$\times$ at 0.5B to \ModelSizeLFourZerosEightBIntGainBOne$\times$ at 8B on the L40S)\fi%
-\ifdefined\ReadyFramework; and it depends on the serving engine: for Llama-3-8B, vLLM, SGLang and llama.cpp all gain \EngineEightbBatchGainMin--\EngineEightbBatchGainMax$\times$ from batch 1 to 64, but on the 0.5B and 1.5B models llama.cpp leaves the GPU waiting at high batch and gains only \EngineLlamacppSmallBatchGainMin--\EngineLlamacppSmallBatchGainMax$\times$\fi.
+Batching matters the most by far, cutting energy per token by more than an order of magnitude. Lower precision helps second most, while switching GPU generations helps the least. Most of the total energy saving comes from batching, with precision a clear second and hardware a distant third. These choices also interact: low-bit weights help the most on single requests and less on large batches, while native FP8 hardware only pays off once batches are large enough to share the weight reads. We then evaluate how these trends generalize across longer prompts, varying output lengths, stochastic user arrivals, strict latency targets, two-GPU setups, a sparse mixture-of-experts model, smaller dense models, and two additional serving engines. Under tight latency constraints, lower precision becomes substantially more valuable; it also scales better on larger models but diminishes in impact on very long prompts, while cross-engine comparisons show that batching maximizes energy savings only when the serving engine keeps the GPU saturated. Alongside these workload insights, our validation traces uncover a critical measurement pitfall: polling the NVML energy counter too frequently causes it to silently under-report energy on the A6000.
 
-We also found that polling NVML's energy counter makes it under-report on the RTX A6000, by
-\CounterPollAbsOneZeroZeroms\% at a 100\,ms interval and \CounterPollAbsOnems\% at 1\,ms.
-Finally, we place our measurements next to published figures for NorthPole, WaferLLM and
-rated-power GPU baselines. All of them fall within one order of magnitude of ours, and the
-remaining gaps track model size, batch and measurement boundary.
+Finally, we compare our GPU measurements against published numbers for custom chips such as NorthPole and WaferLLM. All of them land in the same ballpark as a batched, low-precision GPU, and the remaining gaps come down to differences in model size, batch size, and power-measurement boundaries. These results demonstrate that workload configuration and measurement consistency can rival custom hardware gains.
 \end{abstract}
-% --- END sections/abstract ---
-% --- BEGIN sections/intro ---
+
 \section{Introduction}
-Once a large language model (LLM) is deployed, the energy it spends per generated token sets
-both its serving cost and how many users a power-limited data center can serve. During decode,
-every token requires reading the model weights and the KV cache from off-chip memory, so the
-cost is dominated by data movement. Three levers reduce it. \emph{Batching} amortizes each
-weight read over more tokens. \emph{Lower precision} shrinks the bytes moved per token.
-\emph{Hardware} with more on-chip memory or bandwidth keeps more data close to compute; recent
-examples include TPU~v4~\cite{jouppi2023tpuv4},
-NorthPole~\cite{modha2023northpole,appuswamy2024northpole,debole2025northpole}, wafer-scale
-chips~\cite{he2025waferllm} and Groq's SRAM pipelines~\cite{bitar2026ship}.
+Once an LLM is deployed, the energy it spends per generated token---measured in joules per token (\Jt{})---sets both its serving cost and how many users a power-limited data center can support. During decode, generating each token requires reading the model weights and the KV cache from off-chip memory, so moving data dominates the energy cost. Three choices can reduce it. \emph{Batching} shares each weight read across more requests at once. \emph{Lower precision} shrinks the size of the weights and cache. \emph{Better hardware} adds more memory bandwidth or keeps more data on-chip; recent custom chips include TPU~v4~\cite{jouppi2023tpuv4}, NorthPole~\cite{modha2023northpole,appuswamy2024northpole,debole2025northpole}, wafer-scale systems~\cite{he2025waferllm}, and Groq's SRAM pipelines~\cite{bitar2026ship}.
 
-Published comparisons rarely isolate one lever. They usually change several at once and draw
-the measurement boundary in different places. WaferLLM's decode energy advantage on
-Llama-3-8B, for example, ranges from parity with one A100 to about $7\times$ over
-sixteen~\cite{he2025waferllm}, depending on the baseline. Google's median Gemini prompt costs
-0.10 or 0.24\,Wh depending on what is counted~\cite{elsworth2025google}. A reader cannot tell
-from such numbers how much of a saving came from the chip, how much from the numerics and how
-much from the batch.
+Published comparisons rarely isolate one choice at a time. They usually change several settings together and measure power at different places (chip only, GPU board, full server, or whole data center). For example, WaferLLM's energy advantage ranges from roughly equal to a single A100 to many times better than a multi-GPU cluster, depending solely on which baseline is picked~\cite{he2025waferllm}. Likewise, Google's reported energy per Gemini prompt more than doubles when server overhead and cooling are counted~\cite{elsworth2025google}. From numbers like these, a reader cannot tell how much energy was saved by the chip, how much by quantization, and how much by batching.
 
-This paper measures the three levers separately. We serve two 8B models (Granite-3.3-8B-Instruct
-and Llama-3-8B) with vLLM~\cite{kwon2023vllm} and change one lever at a time over a full grid
-of GPU type, precision (BF16, FP8, INT4 weights) and batch size (1--64), with the same
-1{,}024-token prompts and outputs everywhere. We then test how far the results carry beyond
-that grid: to other prompt and output lengths, Poisson arrivals, latency targets, two-GPU
-tensor parallelism, a mixture-of-experts model, dense models from 0.5B to 8B parameters
-(E12)\ifdefined\ReadyFramework{}, and two other serving engines, SGLang and llama.cpp (E13)\fi.
-We ask two questions:
+This paper measures the three choices separately. We serve two open-weight models---Granite-3.3-8B-Instruct (Granite) and Meta-Llama-3-8B (Llama)---using vLLM~\cite{kwon2023vllm}, changing one setting at a time across three Nvidia GPUs (RTX A6000; L40S; and L40), three precisions (BF16, FP8, and INT4), and a sweep of batch sizes on a fixed prompt and output length (Table~\ref{tab:setup}). We then test how far our findings carry across longer prompts, varied output lengths, random Poisson arrivals, latency limits, two-GPU tensor parallelism (TP), a mixture-of-experts (MoE) model, smaller dense models, and two other serving engines (SGLang and llama.cpp). We ask two questions:
 \begin{itemize}\setlength\itemsep{1pt}
-\item \textbf{Q1:} How much does \Jt{} change with GPU type, precision and batch size, each with
-the other two held fixed?
-\item \textbf{Q2:} Are our \Jt{} values within an order of magnitude of published figures for
-NorthPole, WaferLLM, SHIP and TPU~v4, and which setup differences (precision, batch, boundary)
-explain the gaps?
+\item \textbf{Q1:} How much does \Jt{} change with GPU type, precision, and batch size when the other two are held fixed?
+\item \textbf{Q2:} How close are our measured GPU numbers to published figures for NorthPole, WaferLLM, SHIP, and TPU~v4, and which setup differences explain the gaps?
 \end{itemize}
 
-The paper makes the following contributions:
+This paper makes five contributions:
 \begin{itemize}\setlength\itemsep{1pt}
-\item A measurement harness that never opens a CUDA context and cross-checks three energy
-readings per run: Zeus~\cite{you2023zeus}, the raw NVML counter, and a 100\,ms power trace
-(Sec.~\ref{sec:method}).
-\item A factor-by-factor decomposition of \Jt{} with uncertainties and an exact Shapley split
-(Sec.~\ref{sec:q1}).
-\item A published-figure table that lists each figure's boundary and setup next to our closest
-run, without ``correcting'' the differences (Sec.~\ref{sec:q2}).
-\item A sweep of dense model sizes (0.5B to 8B, plus a 30.5B MoE) showing how the quantization
-gain and the batch gain scale with size\ifdefined\ReadyModelSize{} (Sec.~\ref{sec:modelsize})\fi.
-\ifdefined\ReadyFramework\item A comparison of three serving engines showing that the batch gain
-carries over between engines when the engine keeps the GPU busy, and shrinks when it does not
-(Sec.~\ref{sec:framework}).\fi
+\item A measurement harness that runs outside the GPU and cross-checks three energy readings on every run: Zeus~\cite{you2023zeus}, the raw NVML counter, and an independent power trace (Sec.~\ref{sec:method}).
+\item A clean breakdown of how much batching, precision, and hardware each cut \Jt{}, including an exact Shapley split (Sec.~\ref{sec:q1}).
+\item A side-by-side table of published accelerator numbers next to our closest GPU runs, listing every setup difference without altering the data (Sec.~\ref{sec:q2}).
+\item A model-size sweep across dense models and an MoE model showing how quantization and batching gains scale with size (Sec.~\ref{sec:modelsize}).
+\item A three-engine comparison showing that batching gains carry across engines only when the engine keeps the GPU busy (Sec.~\ref{sec:framework}).
 \end{itemize}
 
-\paragraph{Changes since the proposal.}
-Five adjustments were made relative to our project proposal:
-(i)~Our cluster (Columbia Insomnia) provides RTX~A6000, L40S, and L40 GPUs rather than an L4, so we anchor the hardware comparison on the RTX~A6000 and emulate the L4's 24\,GB memory budget directly in E6.
-(ii)~Because frequent polling of NVML's energy counter biases readings low on the RTX~A6000 (Sec.~\ref{sec:sensor}), every run reads the counter only at window edges (via Zeus) and cross-checks it against an independent 100\,ms power trace.
-(iii)~The load generator and NVML sampler were implemented in Rust to avoid Python GIL overhead and CUDA context creation, while Python handles analysis, quantization, and accuracy evaluation.
-(iv)~Llama-3-8B is served from a byte-identical ungated mirror (\texttt{NousResearch/Meta-Llama-3-8B}, SHA-256 verified against Meta's LFS pointers).
-(v)~In response to midpoint review, we added seven extensions (E7--E13) covering context length, output length, open-loop Poisson arrivals, two-GPU tensor parallelism, a 30.5B MoE model, dense model scaling (0.5B--8B), and three serving engines (vLLM, SGLang, llama.cpp).
+\textbf{Changes since the proposal}: 
+After midpoint review, we added extensions E7--E13 covering prompt length, output length, Poisson traffic, TP, MoE, model scaling, and serving engines.
 
-The rest of the paper is organized as follows. Section~\ref{sec:background} gives background on LLM inference energy, maps the field into a taxonomy of approaches, and presents a comparative analysis of the literature. Section~\ref{sec:method} describes the harness, run protocol, and experimental setup. Section~\ref{sec:results} validates the sensor, presents our quality check and Q1 decomposition, and reports the extensions. Section~\ref{sec:q2} compares our measurements against published accelerator figures (Q2). Section~\ref{sec:discussion} discusses trade-offs, limitations, and open problems, followed by our contribution statement, AI tool use statement, and references.
-% --- END sections/intro ---
-% --- BEGIN Background, Taxonomy, and Comparative Literature Analysis ---
+
 \section{Background and Taxonomy of Approaches}
 \label{sec:background}
 
-\subsection{Background: Why LLM Decode Energy Is Data-Movement Bound}
-Autoregressive LLM serving has two distinct phases. \emph{Prefill} processes all $L_{\text{in}}$ prompt tokens in parallel and is typically compute-bound on modern tensor cores. \emph{Decode} generates one token at a time per active sequence; each step must stream the entire model weight matrix $W$ and the accumulated key--value (KV) cache from off-chip HBM/GDDR into on-chip SRAM. At batch size $B=1$, arithmetic intensity is roughly 1~FLOP/byte, leaving GPU compute units largely idle while memory traffic and static board power dominate energy per token (\Jt{}).
+\subsection{Background: Why Decode Energy Is Dominated by Data Movement}
+LLM serving has two stages. \emph{Prefill} reads the whole prompt in parallel and keeps GPU compute units busy. \emph{Decode} generates one token at a time per request; every step has to stream all model weights and the KV cache from off-chip memory to the chip. On a single request, the GPU does very little math per byte read, so memory traffic and static board power set \Jt{}.
 
-Three architectural and systems levers attack this bottleneck:
-(1)~\emph{Batching} amortizes each weight read across $B$ concurrent sequences until either the KV cache fills memory or compute saturates;
-(2)~\emph{Weight and activation quantization} (e.g., FP8, W4A16 INT4) shrinks the bytes moved per parameter and unlocks higher-throughput low-precision tensor cores; and
-(3)~\emph{Hardware specialization} increases memory bandwidth, on-chip SRAM capacity, or process efficiency.
-Comparing these levers across papers is complicated by inconsistent \emph{measurement boundaries}---chip-only, GPU board (NVML), full server, or datacenter including PUE---and by estimating energy from rated TDP rather than direct power integration~\cite{chung2025mlenergy,yang2024nvml}.
+Three main approaches reduce this cost:
+(1)~\emph{Batching} runs multiple requests together so one weight read produces many tokens, until memory fills up or compute saturates;
+(2)~\emph{Quantization} stores weights or caches in fewer bits (such as FP8 or INT4), cutting memory traffic and unlocking faster low-precision math units; and
+(3)~\emph{Custom hardware} adds memory bandwidth or keeps weights in fast on-chip SRAM.
+Comparing these ideas across papers is tricky because studies draw different \emph{measurement boundaries} (chip, board, server, or data center) and often estimate energy from rated thermal design power (TDP) instead of measuring actual power~\cite{chung2025mlenergy,yang2024nvml}.
 
 \subsection{Taxonomy of Approaches}
-We survey 15 core papers on LLM inference energy and efficiency and group them into four categories (Table~\ref{tab:taxonomy}):
+We surveyed the core literature on LLM serving energy and grouped it into five areas (Table~\ref{tab:taxonomy}):
 \begin{enumerate}
-\item \textbf{Continuous Batching \& Serving Engines:} Systems such as vLLM~\cite{kwon2023vllm}, SGLang, and llama.cpp maximize effective batch size via paged KV-cache management and continuous iteration-level scheduling, amortizing weight reads across concurrent requests.
-\item \textbf{Post-Training Quantization:} Weight-only and weight-activation compression methods such as GPTQ~\cite{frantar2023gptq}, AWQ~\cite{lin2024awq}, and dynamic FP8 reduce memory footprint and bandwidth demand per decode step, trading modest accuracy loss for lower energy and higher batch capacity.
-\item \textbf{Specialized Inference Hardware:} Custom accelerators including IBM NorthPole~\cite{modha2023northpole,appuswamy2024northpole,debole2025northpole}, Cerebras WaferLLM~\cite{he2025waferllm}, Groq SHIP~\cite{bitar2026ship}, and Google TPU~v4~\cite{jouppi2023tpuv4} keep weights on-chip in SRAM or wafer-scale memory to eliminate off-chip HBM transfers.
-\item \textbf{Energy Measurement \& Benchmarking:} Methodological studies including Zeus~\cite{you2023zeus}, ML.ENERGY~\cite{chung2025mlenergy}, MLPerf Power~\cite{tschand2025mlperfpower}, Yang et al.~\cite{yang2024nvml}, Samsi et al.~\cite{samsi2023words}, Fernandez et al.~\cite{fernandez2025energy}, and Google's fleet study~\cite{elsworth2025google} define measurement boundaries, expose NVML sensor pitfalls, and characterize GPU serving energy.
+\item \textbf{Serving Engines, Batching, \& Disaggregation:} Systems like vLLM~\cite{kwon2023vllm}, SGLang, llama.cpp, and Mooncake~\cite{qin2025mooncake} pack more requests onto a GPU using paged KV caches, continuous scheduling, and prefill--decode disaggregation.
+\item \textbf{Post-Training Quantization:} Methods like GPTQ~\cite{frantar2023gptq}, AWQ~\cite{lin2024awq}, dynamic FP8, and QServe~\cite{lin2025qserve} shrink weight and KV-cache size, trading little or modest accuracy for lower energy and room for bigger batches.
+\item \textbf{Architecture \& Sparsity:} Inference-aware scaling~\cite{bian2026scaling}, fine-grained sparse MoE models~\cite{deepseek2024v3,qwen3}, and native sparse attention~\cite{yuan2025nsa} reduce active parameters or attention traffic per token.
+\item \textbf{Specialized Accelerators:} Chips such as NorthPole~\cite{modha2023northpole,appuswamy2024northpole,debole2025northpole}, WaferLLM~\cite{he2025waferllm}, SHIP~\cite{bitar2026ship}, and TPU~v4~\cite{jouppi2023tpuv4} keep weights on-chip to avoid off-chip memory transfers.
+\item \textbf{Energy Measurement \& Benchmarking:} Work including Zeus~\cite{you2023zeus}, ML.ENERGY~\cite{chung2025mlenergy}, MLPerf Power~\cite{tschand2025mlperfpower}, Yang et al.~\cite{yang2024nvml}, Samsi et al.~\cite{samsi2023words}, Fernandez et al.~\cite{fernandez2025energy}, and Google's fleet study~\cite{elsworth2025google} defines clean boundaries, exposes sensor bugs, and benchmarks GPU energy.
 \end{enumerate}
 
 \begin{table*}[t]\centering\small
@@ -1135,8 +1068,9 @@ We survey 15 core papers on LLM inference energy and efficiency and group them i
 \toprule
 Category & Problem Addressed & Representative Mechanism & Core Papers \\
 \midrule
-Serving engines \& batching & Weight-read amortization at low batch & PagedAttention, continuous batching, CUDA graphs & vLLM~\cite{kwon2023vllm} \\
-Post-training quantization & Off-chip weight bandwidth \& KV footprint & W4A16 GPTQ/AWQ, dynamic FP8 tensor cores & GPTQ~\cite{frantar2023gptq}, AWQ~\cite{lin2024awq} \\
+Serving engines \& batching & Weight-read sharing \& prefill interference & PagedAttention, continuous batching, disaggregation & vLLM~\cite{kwon2023vllm}, Mooncake~\cite{qin2025mooncake} \\
+Post-training quantization & Off-chip weight \& KV bandwidth & W4A16 GPTQ/AWQ, dynamic FP8, W4A8KV4 & GPTQ~\cite{frantar2023gptq}, AWQ~\cite{lin2024awq}, QServe~\cite{lin2025qserve} \\
+Architecture \& sparsity & Active parameter \& long-context cost & Inference-aware scaling, MoE, sparse attention & Bian~\cite{bian2026scaling}, DeepSeek-V3~\cite{deepseek2024v3}, NSA~\cite{yuan2025nsa} \\
 Specialized accelerators & Off-chip HBM energy wall & On-chip SRAM / wafer-scale weights, systolic pipelines & NorthPole~\cite{modha2023northpole,appuswamy2024northpole,debole2025northpole}, WaferLLM~\cite{he2025waferllm}, SHIP~\cite{bitar2026ship}, TPU~v4~\cite{jouppi2023tpuv4} \\
 Measurement \& benchmarking & Sensor bias, TDP overestimation, boundaries & Out-of-band NVML, Zeus windows, server/PUE metering & Zeus~\cite{you2023zeus}, ML.ENERGY~\cite{chung2025mlenergy}, MLPerf Power~\cite{tschand2025mlperfpower}, Yang~\cite{yang2024nvml}, Samsi~\cite{samsi2023words}, Fernandez~\cite{fernandez2025energy}, Elsworth~\cite{elsworth2025google} \\
 \bottomrule
@@ -1147,13 +1081,13 @@ Measurement \& benchmarking & Sensor bias, TDP overestimation, boundaries & Out-
 \section{Comparative Analysis of the Literature}
 \label{sec:litcomp}
 
-Table~\ref{tab:litcomp} compares the design choices, measurement boundaries, reported energy figures, and key limitations across the core literature. Three structural gaps motivate our controlled study.
+Table~\ref{tab:litcomp} summarizes the setup, measurement boundary, reported claims, and key limitations of the core papers. Three recurring gaps motivate our controlled study.
 
-First, \textbf{confounded levers}: accelerator papers routinely compare low-precision, high-batch custom hardware against higher-precision or unbatched GPU baselines. For example, NorthPole's 3B appliance~\cite{appuswamy2024northpole} uses W4A4 with INT4 KV cache at batch~28 (0.024\,\Jt{}), while WaferLLM~\cite{he2025waferllm} compares single-request FP16 decode against 1--16 A100s, yielding energy ratios from 0.92$\times$ to 7.02$\times$ depending solely on baseline count.
+First, \textbf{mixed variables}: custom-chip papers often compare a heavily quantized, batched accelerator against an unbatched or higher-precision GPU baseline. For instance, NorthPole's smaller appliance uses aggressive low-bit weights and caches at high batch~\cite{appuswamy2024northpole}, while WaferLLM compares single-request decode against large multi-GPU clusters~\cite{he2025waferllm}, making the headline speedup depend heavily on the chosen baseline.
 
-Second, \textbf{TDP substitution instead of power measurement}: several GPU comparison rows in accelerator papers divide throughput by rated TDP rather than measuring board power. ML.ENERGY~\cite{chung2025mlenergy} demonstrates that rated power can overestimate actual serving energy by up to 4.1$\times$, and our own TDP audit (Table~\ref{tab:tdp}) confirms card-specific distortion (accurate on power-capped RTX~A6000, but up to \TdpLFourZerosOverstateMax$\times$ overstated on L40S).
+Second, \textbf{rated TDP instead of measured power}: many GPU reference rows divide throughput by rated TDP rather than measuring board draw. ML.ENERGY~\cite{chung2025mlenergy} shows rated TDP can overstate real serving energy by several times, and our own audit confirms this distortion depends on the card (Table~\ref{tab:tdp}).
 
-Third, \textbf{sensor and boundary inconsistencies}: Yang et al.~\cite{yang2024nvml} show that NVML power sampling lags step changes by $\sim$1\,s, while Google's production audit~\cite{elsworth2025google} shows that server overhead, idle capacity, and PUE multiply accelerator-only energy by roughly 2.4$\times$ (0.10 vs.\ 0.24\,Wh/prompt). None of the prior studies isolates hardware generation, numeric precision, and batch size in a single full-factorial design with verified sensor cross-checks and accuracy controls---the gap our experimental comparison closes.
+Third, \textbf{sensor and boundary mismatches}: Yang et al.~\cite{yang2024nvml} show that NVML power readings lag quick load changes, and Google's fleet audit~\cite{elsworth2025google} shows that server overhead and cooling more than double chip-only energy. Prior studies do not isolate GPU type, precision, and batch size in one controlled grid with verified sensors and accuracy checks---the gap we fill here.
 
 \begin{table*}[t]\centering\small
 \caption{Comparative analysis of core literature: scope, measurement boundary, reported results, and limitations.}\label{tab:litcomp}
@@ -1175,249 +1109,81 @@ Yang et al.~\cite{yang2024nvml} & Sensor study & GPU board (NVML vs.\ shunt) & N
 \end{tabular}
 }
 \end{table*}
-% --- END Background, Taxonomy, and Comparative Literature Analysis ---
 
-% --- BEGIN sections/method ---
 \section{Measurement Methodology}
 \label{sec:method}
 
-Our harness has three requirements. First, measuring must not perturb what is measured: the
-measurement process may not run work on the GPU. Second, every energy figure must be checked
-against an independent reading, so that a faulty sensor or a mis-sized window is caught rather
-than published. Third, every run must be reproducible and attributable: it records exactly
-which board, software and weights produced it. This section describes how the harness meets
-these requirements, the protocol each run follows, and the experiments we ran with it.
+Our harness follows three rules. First, measuring must not interfere with the GPU. Second, every energy number must be checked against a second independent reading so sensor glitches are caught early. Third, every run must record the exact board, software, and weights used so it can be reproduced. Table~\ref{tab:setup} summarizes our fixed setup, hardware, and compute budget.
 
-\subsection{Measurement architecture}
-Each GPU job runs two processes (Fig.~\ref{fig:hld}). vLLM~0.30.0 serves the model through
-its OpenAI-compatible API. A separate measurement process, written in Rust, generates load
-and reads energy. It never creates a CUDA context, so it adds no work to the GPU; it reads the
-board's energy out-of-band through NVML. The measurement process has three parts.
+\begin{table}[t]\centering\small
+\caption{Summary of experimental setup, fixed parameters, and compute budget.}\label{tab:setup}
+\fitto{\columnwidth}{%
+\begin{tabular}{ll}
+\toprule
+Setting & Value \\
+\midrule
+Main models & Granite-3.3-8B-Instruct, Meta-Llama-3-8B \\
+Extension models & Qwen2.5 (0.5B, 1.5B, 3B), Qwen3-30B-A3B (MoE) \\
+GPUs & RTX A6000 (48\,GB, anchor), L40 (48\,GB), L40S (48\,GB) \\
+Precisions & BF16, FP8 (dynamic W8A8/W8A16), INT4 (GPTQ + FP8 KV) \\
+Serving engines & vLLM 0.30.0 (main); SGLang 0.5.19, llama.cpp b12189 (E13) \\
+Main workload & 1{,}024 prompt + 1{,}024 output tokens (WikiText-103 pool, 2{,}048 prompts) \\
+Main batch sizes & 1, 4, 16, 28, 64 (prefix caching off; max seq len 2{,}176) \\
+Protocol & 15\,s idle, 1 warmup wave, $\ge$120\,s measured window, 3 reps, \texttt{seed=0} \\
+Validity rule & Counter vs.\ 100\,ms power trace within 5\%; exact token counts \\
+Compute used & \NValid{} main runs (\GpuHours{}\,GPU-h) + 2{,}095 ext.\ runs ($\sim$180\,GPU-h) \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
 
-\emph{Load generator.} $B$ closed-loop workers stream \texttt{/v1/completions} requests.
-Prompts are 1{,}024 WikiText-103 tokens sent as token ids. \texttt{ignore\_eos} and
-\texttt{min\_tokens} force exactly 1{,}024 output tokens, and the server's usage report
-confirms both counts for every request. Per-token arrival times give TTFT and TPOT on the
-same monotonic clock as the power samples.
-
-\emph{Energy meter.} A Zeus~\cite{you2023zeus} window over the measured interval gives the
-headline energy. The raw NVML total-energy counter is read at the same window edges, and a
-background thread samples \texttt{nvmlDeviceGetPowerUsage} (and the instantaneous-power
-field where the driver has it) every 100\,ms, which gives an independent integrated estimate.
-
-\emph{Server scraper.} It polls vLLM's \texttt{/metrics} every second to confirm that the
-running batch equals $B$, with no queueing or preemption. The KV-cache capacity and the
-kernels vLLM selected are parsed from its startup log.
+\subsection{Measurement Architecture}
+Each GPU job runs two processes (Fig.~\ref{fig:hld}). The serving engine (vLLM by default) serves the model over HTTP. A separate Rust process generates load and reads energy through NVML without ever opening a CUDA context, so it adds no GPU work. It has three parts:
+\begin{itemize}\setlength\itemsep{1pt}
+\item \emph{Load generator:} Runs closed-loop workers that stream fixed-length WikiText-103 prompts as token IDs and force exact output lengths. Per-token timestamps record time to first token (TTFT) and time per output token (TPOT) on the same clock as power samples.
+\item \emph{Energy meter:} Uses a Zeus~\cite{you2023zeus} window over the run for headline energy, reads the raw NVML counter at the same window edges, and samples board power in the background to build an independent integrated estimate.
+\item \emph{Server scraper:} Checks vLLM's metrics every second to verify the active batch matches the target with no queueing or preemption, and logs KV-cache capacity and selected kernels.
+\end{itemize}
 
 \begin{figure*}[t]\centering
 \includegraphics[width=0.92\textwidth]{figures/fig_methodology_hld.png}
-\caption{Measurement architecture. One Slurm job holds the vLLM server and the Rust
-measurement process; the energy path (dashed) reads the board's sensor out-of-band through
-NVML, so measuring adds no work to the GPU.}\label{fig:hld}\end{figure*}
+\caption{Measurement architecture. One Slurm job holds the vLLM server and the Rust measurement process; the energy path (dashed) reads the board's sensor out-of-band through NVML, so measuring adds no work to the GPU.}\label{fig:hld}
+\end{figure*}
 
-\subsection{Run protocol and metrics}
-% Compute summary: 3 GPU types (1 GPU/run, 2 GPUs for E10 TP=2), seed=0, 3 repetitions.
+\subsection{Run Protocol and Metrics}
+We start one server per GPU, model, and precision, then run all batch sizes in shuffled order across repetitions so thermal drift does not line up with batch size. Every run measures idle power with the model loaded, runs a short unmeasured warmup wave, and then records a steady window holding only whole requests so energy and token counts match cleanly. Prefill-only runs use the same prompts with single-token outputs. We report total \Jt{} ($E/N_\text{out}$), idle-subtracted \Jt{} ($(E - P_\text{idle}T)/N_\text{out}$), and decode-only \Jt{} (subtracting the matching prefill energy per request), alongside throughput, TTFT, TPOT, power, clocks, and temperature. Any run failing the trace-vs-counter agreement check, token-count check, or minimum duration (Table~\ref{tab:setup}) is excluded and reported, never edited.
 
-We start one vLLM server per (GPU, model, precision) and run every (repetition, batch, phase)
-against it. The batch order is shuffled in each repetition so that thermal drift is not
-aliased onto batch size. Each run measures 15\,s of idle power with the model loaded, runs one
-unmeasured warmup wave at the run's concurrency, and then a measured window of at least
-120\,s. The number of requests per worker is fixed once the first request completes, and it
-is extended only before any worker has finished. The window therefore holds only whole
-requests, every worker issues the same number, and energy and token counts cover exactly the
-same interval. Prefill-only runs use the same prompts and batch with \texttt{max\_tokens}\,=\,1.
-All prompt sampling and vLLM decoding use fixed \texttt{seed=0}, with three independent repetitions per cell (main grid: \NValid{} valid runs across 1--2 GPUs per job totaling \GpuHours{}\,GPU-hours on RTX~A6000, L40S, and L40; extensions E7--E13 add 2{,}095 runs across $\sim$180 additional GPU-hours). We report
-\begin{align*}
-\text{\Jt} &= E/N_\text{out},\\
-\text{idle-subtracted} &= (E - P_\text{idle}T)/N_\text{out},\\
-\text{decode-only} &= (E - n_\text{req}E_\text{prefill})/N_\text{out},
-\end{align*}
-where $E_\text{prefill}$ is the per-request energy of the matching prefill-only run. It is not
-idle-subtracted, so decode-only includes idle power in the same way $E$ does. We also record
-throughput, TTFT, TPOT, mean power, clocks, temperature and memory.
+\subsection{Sensor Validation}
+Before running any LLM, we test each GPU's NVML sensor with a synthetic matrix-multiply load following Yang et al.~\cite{yang2024nvml}. We check update rates, step response, steady-load agreement, and square-wave loads. Every job also runs a brief fixed-size \emph{board fingerprint} before serving so we can measure variation across physical cards of the same model.
 
-\paragraph{Validity rule.} A run enters the analysis only if (a)~the integrated 100\,ms trace
-agrees with the NVML counter within 5\%, (b)~every request returned exactly the configured
-prompt and output tokens (1{,}024 each in the main grid), and (c)~the window lasted at least
-120\,s. Runs that fail are listed, never edited.
+\subsection{Models, Precisions, and GPUs}
+We test Granite (used in the NorthPole rack paper~\cite{debole2025northpole}) and Llama (used in WaferLLM~\cite{he2025waferllm}) at pinned, checksum-verified revisions. We compare BF16, dynamic FP8, and W4A16 GPTQ~\cite{frantar2023gptq} INT4 weights paired with an FP8 KV cache. Because the A6000 lacks native FP8 tensor cores and runs weight-only FP8 (Marlin), whereas the L40 and L40S run native W8A8 FP8, we always report FP8 per GPU. An ablation (E5) pairs INT4 weights with a 16-bit KV cache to separate weight and cache savings. All server memory and batching settings are pinned identically across cards (Table~\ref{tab:setup}); batches that do not fit in KV memory are skipped.
 
-\subsection{Sensor validation}
-We do not trust the sensor until we have tested it. Following Yang et~al.~\cite{yang2024nvml},
-the first job on each GPU type characterizes the sensor with a synthetic BF16 matmul load
-before any serving. The tests cover counter-vs-trace agreement at idle and at steady load, the
-update period of the power reading, of the instantaneous-power field and of the energy
-counter, the step response (which reveals the averaging window), and square-wave loads with
-periods from 10\,ms to 2\,s. Every job also records a 45\,s \emph{board fingerprint}: idle
-power and the energy of a fixed $4096^3$ matmul. Different (model, precision) groups may run
-on different physical boards, and the fingerprint tells us how much boards of one type differ.
-
-\subsection{Models, precisions and GPUs}
-\emph{Models.} Granite-3.3-8B-Instruct is the model of the NorthPole rack
-paper~\cite{debole2025northpole}, and Llama-3-8B is WaferLLM's~\cite{he2025waferllm}. We use
-both at pinned revisions with SHA-256-verified weights.
-
-\emph{Precisions.} BF16; FP8 (dynamic per-token W8A8, from llm-compressor); and INT4 weights
-(GPTQ~\cite{frantar2023gptq} W4A16, group size 128, 512 UltraChat calibration samples, Marlin
-kernels) with an 8-bit (FP8) KV cache. FP8 runs as W8A8 on GPUs with FP8 tensor cores, but as
-weight-only FP8 (Marlin) on the Ampere RTX A6000. We therefore report the FP8 effect per GPU
-and never pool it. An ablation (E5) serves the INT4 weights with a 16-bit KV cache to separate
-the weight effect from the KV effect.
-
-\emph{GPUs.} The proposal paired an L4 with an RTX A6000, but our cluster (Columbia Insomnia)
-has no L4. Measurement jobs therefore take whichever supported GPU is free and detect its type
-(RTX A6000, L40S, L40, H100 PCIe, RTX PRO 6000 Blackwell). One (GPU, model, precision) group
-always runs on a single board. In the time available, groups ran on the RTX A6000, L40S and
-L40 (\GpuList). RTX PRO 6000 and H100 workers were queued but never scheduled, so those cards
-appear only in the sensor tests. The A6000 is the anchor for GPU ratios. Server settings are
-pinned on every GPU: \texttt{max\_model\_len}\,=\,2{,}176, \texttt{max\_num\_seqs}\,=\,64,
-\texttt{max\_num\_batched\_tokens}\,=\,8{,}192, prefix caching off, and 90\% memory
-utilization. A batch above a GPU's KV-cache capacity is skipped and replaced by the largest
-batch that fits.
-
-\subsection{Workload extensions (E7--E13)}
+\subsection{Workload Extensions (E7--E13)}
 \label{sec:extmethod}
-The main grid fixes one workload, two 8B models and one serving engine. Further experiments
-vary the workload (E7--E11), the model size (E12) and the serving engine (E13). They use the
-same run protocol, validity rule and three repetitions; cells that do not fit in the KV cache
-are skipped.
+To test how well our main-grid findings generalize, we ran seven extensions using the same protocol and validity checks:
+\emph{Context length (E7)} sweeps prompts from short to very long (up to each model's context limit).
+\emph{Output length (E8)} sweeps short to long answers on fixed prompts.
+\emph{Open-loop arrivals (E9)} replaces fixed workers with random Poisson traffic from light to heavy load, pairing arrival gaps across GPUs and models.
+\emph{Tensor parallelism (E10)} runs BF16 models across two A6000 cards (TP=2), summing both boards' energy.
+\emph{Mixture of experts (E11)} serves Qwen3-30B-A3B~\cite{qwen3} (which activates only a small slice of its total parameters per token) on one card in FP8/INT4 and two cards in BF16.
+\emph{Model size (E12)} adds smaller dense Qwen2.5 models alongside the main models on A6000 and L40S.
+\emph{Serving engines (E13)} compares vLLM against SGLang and llama.cpp on identical BF16 weights and workloads, with two targeted ablations: extending SGLang's CUDA graph capture to high batch, and moving llama.cpp's token sampling from CPU to GPU.
 
-\emph{Context length (E7).} Prompts of $2^7$ to $2^{16}$ tokens with 1{,}024 output tokens,
-BF16 and INT4, batches 1, 16 and 64, decode and prefill-only. Every length has its own seeded
-WikiText prompt pool, and \texttt{max\_model\_len} is 66{,}560. Llama-3-8B's 8{,}192-token
-context limits it to 4K prompts.
+\subsection{Analysis and Reproducibility}
+For Q1, we compute the worst-to-best \Jt{} ratio for each factor while holding the other two fixed, reporting medians and ranges across cells, plus an exact log-space Shapley split from the A6000 BF16 batch-1 baseline to the best cells. For Q2, we pair each published number with our closest cell (matching model, precision, and batch as closely as possible) and list all remaining setup differences without adjusting the numbers. All Python environments, Rust crates, model weights, and prompt pools are pinned by lock files and SHA-256 digests, and every table and plot is generated directly from raw logs.
 
-\emph{Output length (E8).} 1{,}024-token prompts with 128 to 4{,}096 output tokens, BF16,
-batches 1, 16 and 64.
-
-\emph{Open-loop arrivals (E9).} Instead of $B$ closed-loop workers, requests arrive as a
-Poisson process at a fraction (1/16 to 0.9) of the configuration's capacity, defined as its
-request throughput at batch~64 in E3. Arrivals start 90\,s before the measured window, which
-lasts 180\,s, or longer if needed for 48 expected arrivals. After the window, arrivals
-continue until every request that arrived inside it has finished. \Jt{} divides the window's
-energy by the output tokens emitted inside the window (from per-token timestamps). A run whose
-drain exceeds 900\,s is invalid. The concurrency we report is the time-weighted number of
-requests in flight. For a given repetition and load, every GPU and model sees the same
-sequence of arrival gaps scaled to its rate, so comparisons across them are paired.
-
-\emph{Tensor parallelism (E10).} The BF16 models on two RTX A6000s in one node (TP\,=\,2).
-Energy is the sum over both boards (Zeus and NVML).
-
-\emph{Mixture of experts (E11).} Qwen3-30B-A3B~\cite{qwen3} (30.5\,B parameters, 3.3\,B active
-per token) on one card in FP8 and INT4. Its BF16 weights (61\,GB) need two cards and run in
-E10. We use Qwen's official checkpoints rather than our own llm-compressor recipe: FP8 with
-128$\times$128 block scales and dynamic activations (router and output layer kept in 16 bits),
-and GPTQ INT4 with group size 128, served with the same FP8 KV cache as our INT4 models. Our
-project file system was at its quota, so each job downloads these weights to node-local disk
-and checks them against pinned SHA-256 digests before serving.
-
-\emph{Model size (E12).} Qwen2.5-Instruct at 0.5B, 1.5B and 3B parameters in BF16 and INT4
-(W4A16 GPTQ, our recipe), with the main-grid workload, batches, phases and repetitions, on the
-RTX A6000 and the L40S. The 8B points are the main-grid cells of the same GPUs, and the MoE
-points come from E11. vLLM did not start on the RTX PRO 6000 (it segfaulted while loading a
-compiled kernel), so E12 has no Blackwell cells. Cold vLLM starts took up to 25\,min on the
-shared file system, so E12 waits up to 1\,h for a server; this affects only startup, not the
-measured windows.
-
-\emph{Serving engine (E13).} The main-grid workload, batches, phases and repetitions, served
-in BF16 from the same weights by SGLang~0.5.19 and llama.cpp (release b12189), on
-Qwen2.5-0.5B, Qwen2.5-1.5B and Llama-3-8B, on the RTX A6000 and the L40S. The vLLM cells are
-the E12 runs (Qwen2.5) and the main-grid runs (Llama-3-8B) on the same GPU types with the same
-harness. We map each vLLM server setting to the engine's equivalent where one exists (2{,}176
-tokens of context per request, 64 concurrent requests, no prefix cache, seed~0; for SGLang
-also the 8{,}192-token prefill budget and the 90\% KV memory fraction) and leave everything
-else at the engine's defaults. SGLang uses the same PyTorch and FlashInfer builds as vLLM.
-llama.cpp is built from source for both GPUs with CUDA~12.9 and reads the weights as a BF16
-GGUF file made by its own converter. As by default, it keeps a separate KV cache per request
-slot and samples on the CPU.
-
-Two llama.cpp settings differ from its defaults, and both fix problems that would otherwise
-have invalidated the comparison. First, its HTTP layer closed the connection after every
-streamed response without announcing it, so a client that reuses connections lost requests.
-Our build marks these responses \texttt{Connection: close} and raises the keep-alive limits;
-the change touches only the HTTP layer. Second, its scheduler fills each step's logical batch
-(default 2{,}048 tokens, two of our prompts) from its request slots in slot order, not arrival
-order. In a closed loop the slots freed first are refilled and served first: at prefill
-batch~64, three slots served about 68{,}000 requests in 20\,min while the other 61 requests
-waited, and the run never ended. We set the logical batch to the KV size (139{,}264 tokens),
-so every waiting prompt joins the next step; the physical batch (512 tokens per forward pass)
-is unchanged. The \NEngineRetiredLlamacpp{} runs made with the default logical batch are kept
-but not analyzed, as are the \NEngineRetiredHf{} runs of an earlier E13 design that served the
-models with a HuggingFace Transformers backend. Two ablations each change one engine setting:
-SGLang with decode CUDA graphs captured up to batch~64 (its default on 48\,GB cards stops at
-32), at decode batch~64; and llama.cpp with its experimental GPU sampling
-(\texttt{--backend-sampling}) instead of CPU sampling, at decode batches 1, 16 and
-64.\ifdefined\ReadyFramework\else{} E13 is not yet complete, and its results are not reported here.\fi
-
-\subsection{Analysis}
-\emph{Q1.} For each model, the effect of a factor is the ratio of \Jt{} between its worst and
-best setting. We compute it separately in every cell where the other two factors are fixed and
-report the median and range across cells, so interactions stay visible. Each cell value is the
-mean of its valid repetitions, and the ratio's relative uncertainty propagates the cells'
-coefficients of variation. We also give each GPU's \Jt{} relative to the A6000 at the same
-model, precision and batch. An exact three-player Shapley split in log space attributes the
-total change from A6000\,$\cdot$\,BF16\,$\cdot$\,batch~1 to any fully measured target to the
-three levers, independent of the order in which they are applied. A log-linear main-effects
-fit gives multiplicative effects, and its $R^2$ shows how close to multiplicative the levers
-are.
-
-\emph{Q2.} For each published figure we choose our run with the same model if one exists
-(Granite for NorthPole, Llama-3-8B for WaferLLM), then the closest precision and batch. We
-list the published value with its boundary (chip, card, server, facility), precision, batch
-and power source (measured, rated or provisioned) next to ours and the ratio. We do not
-correct for any difference.
-
-\paragraph{Reproducibility.}
-Every run records the GPU UUID, host, driver, package versions, the vLLM command, the kernel
-lines from vLLM's log and the harness's git commit. Python environments are locked
-(\texttt{envs/*.lock.txt}), the Rust harness by \texttt{Cargo.lock}, the model weights by
-revision and SHA-256, and the prompts by seed and SHA-256. The runs come from
-\NHarnessCommits{} harness commits (\HarnessCommits). Between them only the prefill window
-sizing, the sampler environment variable and worker safety checks changed, none of which
-alters what a run measures. \NDirtyRuns{} runs were started while unrelated files were
-uncommitted: analysis code, or Rust edits not yet compiled into the running binary. We checked
-against the commit history that the measurement code of every run equals its recorded commit.
-\ifdefined\NExtRuns The \NExtRuns{} extension runs (E7--E13) used \ExtBinariesPhrase{}
-(SHA-256 \ExtBinaries\ldots); \NExtDirtyRuns{} of them started while files were uncommitted
-(\ExtDirtyFiles). Besides analysis code and configuration files, these include one harness
-edit, built into the E12/E13 binary and committed afterwards: an optional server executable,
-which E13 uses to start SGLang and llama.cpp. E12 starts the default vLLM executable, so the
-edit does not change what its runs measure.\fi
-% --- END sections/method ---
-% --- BEGIN sections/results ---
 \section{Results}
 \label{sec:results}
-This section first establishes that the sensor can be trusted at the time scales we measure
-(Sec.~\ref{sec:sensor}). It then answers Q1 for the main grid (Sec.~\ref{sec:q1}) and reports
-the ablations and extensions that test how far the answer carries.
 
-\subsection{Sensor validation}
+We first verify the NVML sensors (Sec.~\ref{sec:sensor}), then answer Q1 on the main grid (Sec.~\ref{sec:q1}), and finally test how our conclusions hold across ablations and extensions.
+
+\subsection{Sensor Validation}
 \label{sec:sensor}
-Table~\ref{tab:sensor} summarizes the NVML sensor on each GPU type. The power reading
-(\texttt{nvmlDeviceGetPowerUsage}, and the instantaneous field, which updates at the same rate)
-refreshes every \UpdPowerMsASixZeroZeroZero\,ms on the RTX A6000 and every
-\UpdPowerMsLFourZeros\,ms on the Ada cards. The energy counter advances every
-\UpdCounterMsASixZeroZeroZero\,ms on all of them. Every card needs about \RiseNinetyMaxS\,s to
-reach 90\% of a load step, consistent with an averaging window of roughly that length.
-Square-wave loads produce the largest counter--trace gaps, up to about \SquareWorstMaxPct\% at
-particular periods. Our windows are at least 120\,s of steady serving, and there the gap is far
-smaller: over all \NValid{} valid runs the median disagreement is \AgreeMedianPct\% and the
-maximum \AgreeMaxPct\%.
+Table~\ref{tab:sensor} characterizes the NVML sensor on each GPU. Power readings update faster on Ada cards than on the A6000, while the energy counter updates at the same pace on all cards. Every card takes roughly a second to follow a sudden load step, so fast square-wave loads show the largest mismatch between the counter and power trace. Over our long steady-state serving windows, however, the two readings match very closely across all valid runs (Table~\ref{tab:extsummary}).
 
-\paragraph{Reading the energy counter perturbs it on the RTX A6000.}
-In a pilot run on the A6000, the counter and the power trace disagreed by
-\PilotSteadyDiffPct\% at steady load. To isolate the cause, we held a matmul load at the
-300\,W power cap and varied only how often the counter was read
-(Table~\ref{tab:counterpoll}). Read only at the window edges, the counter matches board power
-within \CounterPollAbsEdgesOnly\%. Polled every second it under-reports by
-\CounterPollAbsOneZeroZeroZeroms\%, every 100\,ms by \CounterPollAbsOneZeroZeroms\%, every
-10\,ms by \CounterPollAbsOneZeroms\%, and every 1\,ms by \CounterPollAbsOnems\%, while the
-matmul rate (the work actually done) stays the same. The L40S (driver 550) and the RTX PRO
-6000 (driver 575, the same driver as the A6000) are unaffected at every polling rate, so the
-artifact is specific to this GPU. The finding matters beyond our study: a tool that polls the
-counter frequently on such a card, or a second monitor running next to Zeus, silently
-under-reports energy. Our harness therefore reads the counter only at window edges and
-samples only the power fields in between. Zeus and the raw counter then agree within
-\ZeusMaxPct\%.
+\paragraph{Polling the energy counter breaks it on the A6000.}
+In early A6000 tests, the energy counter read noticeably lower than the power trace even under steady load. Holding a constant workload at the power cap and varying only how often we read the counter isolated the cause (Table~\ref{tab:counterpoll}). When read only at window edges, the counter is accurate. Reading it repeatedly during the run makes it silently under-report---mildly at once per second, severely at faster polling, and losing almost all of the true energy at millisecond polling---even though the GPU does the exact same work. The L40S and RTX PRO 6000 (which shares the A6000's driver) show no such drop, so the bug is specific to the A6000. Any profiler or sidecar that polls the counter frequently on an A6000 will quietly understate energy. Reading the counter only at window edges eliminates the issue, bringing Zeus and the raw counter into near-exact agreement.
 
 % --- BEGIN tables/counterpoll ---
 \begin{table}[t]\centering\small
@@ -1453,24 +1219,13 @@ RTX PRO 6000 & 100 & 100 & 1,029 & 82.9 & 584 & 1.9 & 3 \\
 \end{table*}
 % --- END tables/sensor ---
 
-\paragraph{Boards.} Different groups may run on different physical boards of the same type.
-Per-job fingerprints (energy of a fixed $4096^3$ BF16 matmul at steady load) vary across
-\NBoards{} boards by up to \BoardCvMaxPct\% (coefficient of variation, worst GPU type; range up
-to \BoardRangeMaxPct\%). That is far below the batching and precision effects and below the
-median GPU effect, but comparable to the smallest GPU differences we measure
-(\GpuAllMin$\times$). GPU differences of a few percent are therefore within board-to-board
-variation.
+\paragraph{Board-to-board variation.}
+Because different groups may run on different physical boards of the same GPU type, our pre-run fingerprints bound hardware spread across cards. Variation across boards of the same type is only a few percent (Table~\ref{tab:extsummary})---far smaller than batching or precision gains, but comparable to the smallest GPU-to-GPU differences we see.
 
-% --- BEGIN sections/results_q1 ---
-\subsection{Q1: How much does each lever change \Jt{}?}
+\subsection{Q1: How Much Does Each Choice Change \Jt{}?}
 \label{sec:q1}
 
-Table~\ref{tab:jpt} lists GPU energy per output token for every measured cell, and
-Fig.~\ref{fig:jpt} plots it against batch size. Across the grid, \Jt{} spans
-\JSpan$\times$, from \JMax\,J (\JMaxCell) to \JMin\,J (\JMinCell). Repetitions agree closely:
-the median coefficient of variation over the three repetitions of a cell is \CvMedianPct\%.
-Table~\ref{tab:factors} and Fig.~\ref{fig:factors} summarize the worst/best ratio of each
-factor with the other two fixed. Four observations stand out.
+Table~\ref{tab:jpt} lists \Jt{} for every cell in the main grid, and Fig.~\ref{fig:jpt} plots it against batch size. Across the grid, \Jt{} spans well over an order of magnitude from the least to the most efficient setting, with tight agreement across repetitions (Table~\ref{tab:extsummary}). Table~\ref{tab:factors} and Fig.~\ref{fig:factors} summarize the worst-to-best ratio of each choice when the other two are held fixed. Four clear patterns emerge.
 
 % --- BEGIN tables/j_per_token ---
 \begin{table*}[t]\centering\small
@@ -1507,9 +1262,7 @@ INT4 & 1 & 2.66 & 2.14 & 2.07 & 2.61 & 2.06 & 2.12 \\
 
 \begin{figure*}[t]\centering
 \includegraphics[width=0.85\textwidth]{figures/j_per_token_vs_batch.png}
-\caption{GPU energy per output token vs.\ concurrent requests (log--log), per model and GPU.
-Error bars (mostly smaller than the markers) are $\pm$1 s.d.\ over three repetitions.}
-\label{fig:jpt}
+\caption{GPU energy per output token vs.\ concurrent requests (log--log), per model and GPU. Error bars (mostly smaller than the markers) are $\pm$1 s.d.\ over three repetitions.}\label{fig:jpt}
 \end{figure*}
 
 % --- BEGIN tables/factor_ratios ---
@@ -1534,63 +1287,20 @@ gpu & Llama-3-8B & 15 & 1.16 & 1.06--1.27 & L40S \\
 
 \begin{figure}[t]\centering
 \includegraphics[width=\linewidth]{figures/factor_summary.png}
-\caption{Worst/best \Jt{} ratio of each factor, with the other two fixed. Dot: median over
-cells; bar: range.}\label{fig:factors}
+\caption{Worst/best \Jt{} ratio of each factor, with the other two fixed. Dot: median over cells; bar: range.}\label{fig:factors}
 \end{figure}
 
-\paragraph{Batching is the largest lever.}
-Going from 1 to 64 concurrent requests reduces \Jt{} by \BatchOneToSixtyFourMedian$\times$
-(median over GPU, model and precision; range
-\BatchOneToSixtyFourMin--\BatchOneToSixtyFourMax$\times$). The mechanism is simple. At
-batch~1, every decode step reads all the weights to produce one token. At batch~64 the same
-read serves 64 tokens, so throughput rises far faster than power, and energy per token falls
-almost in proportion. The price is latency: TPOT grows with batch size
-(Fig.~\ref{fig:tradeoff}).
+\paragraph{Batching is by far the biggest factor.}
+Scaling from a single request to the largest batch cuts \Jt{} by well over an order of magnitude across every GPU, model, and precision (Table~\ref{tab:factors}). The reason is straightforward: on a single request, every decode step reads all model weights just to emit one token, whereas at high batch the same read produces many tokens at once. Throughput rises far faster than board power, so energy per token drops almost in proportion. The trade-off is higher per-token latency (Fig.~\ref{fig:tradeoff}).
 
-\paragraph{Precision helps most where batching helps least.}
-Relative to BF16, INT4 weights with an 8-bit KV cache cut \Jt{} by
-\IntFourGainBOneMedian$\times$ (median) at batch~1 but only \IntFourGainBSixFourMedian$\times$
-at batch~64. FP8 cuts it by \FpEightGainBOneMedian$\times$ and \FpEightGainBSixFourMedian$\times$.
-Two mechanisms shrink the gain at large batch. First, once the weight read is amortized over
-many tokens, shrinking it saves less, while KV-cache traffic and activation compute grow with
-the batch. Second, prefill gains less from low-bit weights than decode does, and on the A6000
-it gains nothing. The A6000's weight-only kernels dequantize to 16 bits for the matrix
-multiplies, so its prefill energy per prompt relative to BF16 is
-\PrefillFpEightRatioASixZeroZeroZero$\times$ with FP8 and \PrefillIntFourRatioASixZeroZeroZero$\times$
-with INT4 (medians). On the Ada cards, FP8 runs prefill on FP8 tensor cores
-(\PrefillFpEightRatioLFourZeros$\times$ on the L40S, \PrefillFpEightRatioLFourZero$\times$ on the
-L40), and INT4 also lowers it (\PrefillIntFourRatioLFourZeros$\times$ and
-\PrefillIntFourRatioLFourZero$\times$). Prefill's share of a request's energy grows from at most
-\PrefillShareBOneMaxPct\% at batch~1 to up to \PrefillShareMaxPct\% at batch~64, so this dilutes
-the precision gain most at large batch. Low precision costs no latency here: in every panel of
-Fig.~\ref{fig:tradeoff} the INT4 curves lie below and to the left of FP8 and BF16. On these
-GPUs, INT4 is never worse on either energy or time per token at any batch size.
+\paragraph{Precision helps most when batches are small.}
+Compared to BF16, INT4 cuts \Jt{} nearly in thirds on single requests, but by less than half at the largest batch (Table~\ref{tab:jpt}); FP8 shows the same pattern with smaller gains. Two effects shrink the precision advantage at high batch. First, once weight reads are shared across many requests, shrinking weights saves less while KV-cache reads and compute grow. Second, prefill benefits less from low-bit weights than decode does (and sees essentially no prefill gain on the A6000's weight-only kernels), and prefill makes up a larger share of total request energy at high batch. Importantly, lower precision never hurts latency here: in Fig.~\ref{fig:tradeoff}, INT4 sits below and to the left of both FP8 and BF16 at every batch size.
 
-% --- BEGIN sections/results_gpu ---
-\paragraph{At fixed precision, GPU type is the smallest lever.}
-At the same model, precision and batch (Table~\ref{tab:gpu}), the L40S uses
-\GpuLFourZerosBfOneSixSavePctMedian\% less energy per token than the RTX A6000 in BF16 (median)
-and \GpuLFourZerosFpEightSavePctMedian\% less in FP8. The L40 uses
-\GpuLFourZeroBfOneSixSavePctMedian\% and \GpuLFourZeroFpEightSavePctMedian\% less. Across all
-cells measured on more than one GPU, the worst/best GPU ratio has a median of
-\GpuAllMedian$\times$ (range \GpuAllMin--\GpuAllMax$\times$), an order of magnitude smaller than
-the batching effect. Two facts explain the small gap. First, decode is bound by memory
-bandwidth, and the GDDR6 bandwidths of these cards differ by only 12\% (768 vs.\ 864\,GB/s).
-Second, the A6000 runs at its 300\,W power cap in every decode cell
-(\CapShareASixZeroZeroZero\% of cells), so its \Jt{} is simply the cap divided by throughput,
-while the Ada cards stay below their caps at small batch (L40S:
-\PowerMinLFourZeros--\PowerMaxLFourZeros\,W).
+\paragraph{At fixed precision, GPU generation is the smallest factor.}
+Holding model, precision, and batch fixed, switching from the A6000 to an L40 or L40S yields only a modest saving---an order of magnitude smaller than batching (Table~\ref{tab:gpu}). Two facts explain why: decode is limited by memory bandwidth, where these cards are close, and the A6000 stays pinned at its power cap while the Ada cards draw less power at small batches (Table~\ref{tab:tdp}).
 
-\paragraph{FP8 hardware matters only once batching has amortized the weights.}
-The A6000 has no FP8 tensor cores, so it serves the FP8 checkpoints as weight-only FP8
-(Marlin kernels that dequantize to BF16). The Ada cards run W8A8 on FP8 tensor cores. At
-batch~1 the FP8 gain over BF16 is almost the same on both (\FpEightGainASixZeroZeroZeroBOne$\times$
-on the A6000 vs.\ \FpEightGainLFourZerosBOne$\times$ on the L40S): decode is memory-bound and
-only the halved weight bytes matter. At batch~64 the gains diverge
-(\FpEightGainASixZeroZeroZeroBSixFour$\times$ vs.\ \FpEightGainLFourZerosBSixFour$\times$). With
-64 tokens per weight read, compute becomes a large share of each step, and native FP8 matrix
-multiplies pay off. For FP8, then, the ``precision'' and ``hardware'' levers cannot be
-separated, which is why we report the FP8 effect per GPU.
+\paragraph{Native FP8 hardware pays off only at high batch.}
+On single requests, FP8 saves nearly the same amount over BF16 on both the A6000 (weight-only FP8) and the L40S (native W8A8 FP8 tensor cores), because decode is memory-bound and only halving weight size matters (Table~\ref{tab:jpt}). At high batch, however, the L40S pulls ahead because compute becomes a bigger share of each step and native FP8 tensor cores pay off. For FP8, precision and hardware interact closely, which is why we report FP8 per GPU.
 
 % --- BEGIN tables/gpu_vs_anchor ---
 \begin{table}[t]\centering\small
@@ -1611,19 +1321,9 @@ L40S & INT4 & 10 & 0.826 & 0.786--0.889 \\
 }
 \end{table}
 % --- END tables/gpu_vs_anchor ---
-% --- END sections/results_gpu ---
 
-\paragraph{The levers are close to multiplicative.}
-A log-linear main-effects model (model, GPU, precision and batch as categorical factors)
-explains $R^2=\MainEffectsRTwo$ of the variance of $\log$\,\Jt{}. The deviations are the
-interactions described above, mainly precision$\times$batch. Table~\ref{tab:shapley} gives the
-exact Shapley split of the reduction from \mbox{A6000$\cdot$BF16$\cdot$batch~1} to the most
-efficient configurations. For \ShapTopModel{}, moving to \ShapTopTarget{} cuts \Jt{} by
-\ShapTopTotal$\times$, which splits into batching \ShapTopBatch$\times$, precision
-\ShapTopPrecision$\times$ and GPU \ShapTopGpu$\times$. Equivalently, batching accounts for
-\ShapTopBatchSharePct\% of the log-reduction, precision for \ShapTopPrecisionSharePct\% and
-hardware for \ShapTopGpuSharePct\%. Over all fully measured targets, the median shares are
-\ShapAllBatchSharePctMedian\%, \ShapAllPrecisionSharePctMedian\% and \ShapAllGpuSharePctMedian\%.
+\paragraph{The three choices nearly multiply.}
+A simple multiplicative (log-linear) model fits the grid very closely, with the small residuals coming mainly from the precision--batch interaction above. Table~\ref{tab:shapley} breaks down the total reduction from the A6000 BF16 batch-1 baseline to the most efficient cells using an exact Shapley split. Roughly three-quarters of the total gain comes from batching, about a fifth from precision, and only a tiny sliver from GPU generation.
 
 % --- BEGIN tables/shapley ---
 \begin{table}[t]\centering\small
@@ -1649,60 +1349,20 @@ Granite & L40S, INT4, 28 & 39.9 & 1.17 & 2.43 & 14.0 \\
 
 \begin{figure*}[t]\centering
 \includegraphics[width=0.9\textwidth]{figures/energy_latency_tradeoff.png}
-\caption{Energy per token vs.\ time per output token. Each line is one (precision, model) on
-one GPU; points are batch sizes 1--64 (left to right: larger batches have higher TPOT and lower
-\Jt{}).}\label{fig:tradeoff}
+\caption{Energy per token vs.\ TPOT. Each line is one (precision, model) on one GPU; points move from small to large batch left to right.}\label{fig:tradeoff}
 \end{figure*}
 
-% --- BEGIN sections/results_extra ---
-\subsection{Separating the weight and KV-cache effects (E5)}
+\subsection{Weight vs.\ KV-Cache Savings (E5) and Memory Limits (E6)}
 \label{sec:e5}
-Our INT4 setting changes two things at once: 4-bit weights and an 8-bit (FP8) KV cache. To
-separate them, we served the same INT4 weights with a 16-bit KV cache (\AblationGpus). The two
-parts move in opposite directions as the batch grows, monotonically on every GPU and model.
-The weight effect (BF16 vs.\ INT4 weights, both with a 16-bit KV cache) shrinks from
-\WeightGainBOneMedian$\times$ at batch~1 to \WeightGainBSixFourMedian$\times$ at batch~64. The
-KV-cache effect (16-bit vs.\ 8-bit KV, both with INT4 weights) grows from
-\KvEightGainBOneMedian$\times$ (range \KvEightGainBOneMin--\KvEightGainBOneMax) at batch~1 to
-\KvEightGainBSixFourMedian$\times$ at batch~64. At batch~1 the weights dominate the bytes read
-per step. At batch~64 the KV caches of 64 sequences (up to 2{,}048 tokens each) are read every
-step and dominate instead. One caveat: an FP8 KV cache also switches vLLM's attention backend
-from FlashAttention-2 to FlashInfer, so the KV comparison includes a backend change. Its effect
-is smallest where attention matters least, at batch~1.
-
-\subsection{Memory limits batch (E6)}
 \label{sec:e6}
-The proposal's L4 has 24\,GB. We emulate its memory budget on an RTX A6000 by giving vLLM only
-21.6\,GB (24\,GB$\times$0.9). Granite BF16 then fits at most \ESixGraniteFit{} concurrent
-2{,}048-token requests (\CapASixZeroZeroZeroGraniteBfOneSix{} on the full card). Its best \Jt{}
-is \ESixGraniteJCap\,J at that batch, \ESixGranitePenalty$\times$ the \ESixGraniteJSixFour\,J the
-same card reaches at batch~64.
-\ifdefined\ESixLlamaPenalty For Llama-3-8B the limit is \ESixLlamaFit{} requests and the
-penalty \ESixLlamaPenalty$\times$.\fi{} Our analytic capacity model predicts vLLM's measured KV
-capacity on the 48\,GB cards within \PlanCapErrMaxPct\%. For a real L4 it gives
-\PlanLFourGraniteBfOneSix{} (Granite) and \PlanLFourLlamaBfOneSix{} (Llama) concurrent requests
-in BF16, \PlanLFourGraniteFpEight{} and \PlanLFourLlamaFpEight{} in FP8, and
-\PlanLFourGraniteIntFour{} and \PlanLFourLlamaIntFour{} with INT4. On a 24\,GB card,
-quantization therefore pays twice: it shrinks the bytes per token, and it frees the memory
-that batching needs.
+Our INT4 setup changes two things together: 4-bit weights and an 8-bit KV cache. Serving INT4 weights with a 16-bit KV cache (E5) separates them cleanly (Table~\ref{tab:extsummary}). As batch size grows, the two effects move in opposite directions: weight compression saves the most at batch~1 and fades at high batch, whereas KV-cache compression barely matters at batch~1 and grows steadily as more sequences share the GPU---the exact high-batch KV bottleneck targeted by W4A8KV4 co-design such as QServe~\cite{lin2025qserve}.
 
-\subsection{Accuracy}
+Memory capacity also caps how far batching can go (E6). Emulating a smaller 24\,GB card (like an L4) on the A6000 sharply caps how many BF16 requests fit at once, leaving energy per token much worse than on the full card (Table~\ref{tab:extsummary}). On memory-tight GPUs, quantization pays twice: it shrinks data movement per token and frees the memory needed to run bigger batches.
+
+\subsection{Accuracy Check}
 \label{sec:acc}
-Energy savings are worth little if they cost accuracy. Table~\ref{tab:acc} reports accuracy for
-every model and precision. FP8 is reported on both kinds of card, since weight-only FP8
-(A6000) and W8A8 (Ada) are different numerics.
-% --- BEGIN sections/accuracy_text ---
-Across models and tasks, FP8 changes accuracy relative to BF16 by \AccDeltaFpEightMin{} to
-\AccDeltaFpEightMax{} points, and weight-only FP8 (A6000) and W8A8 FP8 (Ada) give the same
-scores within \AccFpEightNumericsMaxDiff{} points. The tasks' standard errors are about
-\AccStderrGsmEightk{} points (GSM8K, ARC) and \AccStderrMmlu{} points (HellaSwag, MMLU), so FP8
-is within noise everywhere except Granite's GSM8K score (\AccDeltaGraniteFpEightGsmEightk{}
-points). Small numeric changes can flip long greedy generations, so we do not read that as an
-improvement. INT4 (GPTQ weights with an uncalibrated FP8 KV cache) changes accuracy by
-\AccDeltaIntFourMin{} to \AccDeltaIntFourMax{} points, with the largest loss on multi-step
-arithmetic (GSM8K, Llama \AccDeltaLlamaIntFourGsmEightk{} points). FP8's energy savings are
-therefore nearly free; INT4's are not.
-% --- END sections/accuracy_text ---
+Energy savings mean little if output quality drops. Table~\ref{tab:acc} reports four standard benchmarks across models, precisions, and GPUs. FP8 matches BF16 within measurement noise almost everywhere, and weight-only FP8 (A6000) agrees closely with native W8A8 FP8 (L40S). INT4 shows noticeable drops, especially on multi-step math (GSM8K). In short, FP8's energy savings are nearly free in accuracy, whereas INT4 trades real quality for extra efficiency.
+
 % --- BEGIN tables/accuracy ---
 \begin{table}[t]\centering\small
 \caption{Accuracy (\%) with lm-evaluation-harness (gsm8k 5-shot strict match, ARC-Challenge 25-shot acc\_norm, HellaSwag 10-shot acc\_norm, MMLU 5-shot acc).}\label{tab:acc}
@@ -1725,36 +1385,9 @@ Llama & INT4 & RTX A6000 & 42.3$\pm$1.4 & 56.3$\pm$1.4 & 80.6$\pm$0.4 & 63.2$\pm
 \end{table}
 % --- END tables/accuracy ---
 
-\subsection{Measurement consistency}
-\label{sec:consistency}
-Each (GPU, model, precision) group runs on one board, but different groups of a GPU type may
-use different boards. Per-job fingerprints show that boards of one type differ by up to
-\BoardRangeMaxPct\% in energy per fixed matmul (\BoardRangeAnchorPct\% across A6000 boards),
-which bounds the board contribution to any within-type comparison. One A6000 group (Granite
-INT4) was split across two boards and two builds of the same FlashInfer version (node-compiled
-vs.\ the official prebuilt cache). Across the \KernelBuildNCells{} cells measured with both,
-the means differ by at most \KernelBuildMaxDevPct\%. That matches the \SplitBoardDiffPct\%
-difference between the two boards' fingerprints, with prefill (compute-bound) showing the
-largest gap, so we attribute it to the boards rather than the kernels.
-% --- END sections/results_extra ---
-% --- END sections/results_q1 ---
-% --- BEGIN sections/results_ext ---
-\subsection{Latency targets}
+\subsection{Latency Targets}
 \label{sec:slo}
-The factor ratios above assume we may pick any batch. A service with a latency target cannot:
-larger batches raise the time per output token (Fig.~\ref{fig:tradeoff}). Table~\ref{tab:slo}
-gives the lowest \Jt{} whose p90 time per output token (TPOT) meets a target, choosing the batch
-from the main grid. With a 50\,ms target, BF16 has to stop at a smaller batch than INT4 and pays
-\SloFiveZeroBfCostMedian$\times$ its unconstrained \Jt{} (median over GPU and model), so the
-BF16/INT4 ratio grows from \PrecisionAllMedian$\times$ (any latency) to
-\SloFiveZeroPrecRatioMedian$\times$ (range \SloFiveZeroPrecRatioMin--\SloFiveZeroPrecRatioMax$\times$).
-With a 25\,ms target, BF16 meets the target only at batch~1 to~4, or not at all
-(\SloTwoFiveBfNone{} of \SloTwoFiveN{} GPU--model pairs), and pays \SloTwoFiveBfCostMedian$\times$
-its unconstrained \Jt{}. INT4 still batches and stays within \SloTwoFiveIntCostMax$\times$ of its
-best, so precision separates the configurations by
-\SloTwoFivePrecRatioMin--\SloTwoFivePrecRatioMax$\times$ (median \SloTwoFivePrecRatioMedian$\times$).
-Under a tight latency target the levers stop being separable: lower precision buys a larger
-batch, and most of its energy benefit comes through that batch.
+Real services often enforce a latency cap, which restricts how large a batch can be (Fig.~\ref{fig:tradeoff}). Table~\ref{tab:slo} shows the lowest \Jt{} that meets two p90 TPOT targets. Under a moderate target, BF16 must stop at a smaller batch than INT4, widening the precision gap. Under a tight target, BF16 can barely batch at all (or misses the target outright), while INT4 still batches comfortably and saves many times more energy. Under strict latency limits, lower precision is no longer separate from batching: it unlocks bigger batches, and most of its energy saving comes through that larger batch.
 
 % --- BEGIN tables/slo ---
 \begin{table*}[t]\centering\small
@@ -1776,219 +1409,69 @@ L40S & Llama & 1.58 (b4) & 0.125 (b64) & 0.235 (b64) & 0.125 (b64) & 0.235 & 0.1
 \end{table*}
 % --- END tables/slo ---
 
-% Extensions: each subsection appears once every macro it uses exists (\Ready<Name>, set by jpt.paper).
-% --- BEGIN sections/results_e7 ---
-\subsection{Context length (E7)}
+\subsection{Context Length (E7) and Output Length (E8)}
 \label{sec:context}
+\label{sec:outlen}
+Longer prompts weaken every energy-saving choice (Fig.~\ref{fig:context}, Table~\ref{tab:extsummary}). On very long prompts, \Jt{} rises sharply for both BF16 and INT4 because attention and KV-cache reads grow with prompt length, shrinking the INT4 weight advantage and cutting the batching gain. Large batches also run out of KV memory much sooner on long prompts. Conversely, very short prompts make high-batch decode noticeably cheaper, while prefill energy per prompt token rises at long contexts due to quadratic attention.
+
+Varying output length (E8) barely changes \Jt{} on single requests, since every step still streams the full weights. At high batch, however, short answers cost noticeably more per output token than long answers because prompt prefill is spread over fewer generated tokens and frequent new prompts interrupt decode batches (Table~\ref{tab:extsummary}).
+
 \begin{figure*}[t]\centering
 \includegraphics[width=0.85\textwidth]{figures/e7_context_decode.png}
-\caption{Energy per output token vs.\ prompt length (powers of two, 1{,}024 output tokens), both axes
-logarithmic. Colour = precision (BF16 solid, INT4 dashed), marker = batch. Lines end where the
-batch no longer fits in the KV cache; Llama-3-8B stops at 4K prompts (8{,}192-token context).}
-\label{fig:context}
+\caption{Energy per output token vs.\ prompt length (log--log, fixed output length). Solid: BF16; dashed: INT4. Lines end where the batch no longer fits in the KV cache.}\label{fig:context}
 \end{figure*}
-The main grid fixes 1K-token prompts. Figure~\ref{fig:context} varies the prompt from 128 to
-\CtxGraniteMaxPrompt{} tokens. Longer prompts make every lever weaker.
 
-\emph{Precision.} At batch~1 a \CtxGraniteMaxPrompt{} prompt raises Granite's BF16 \Jt{} by
-\CtxGraniteBfOneSixGrowthBOneMin--\CtxGraniteBfOneSixGrowthBOneMax$\times$ over a 1K prompt, and its
-INT4 \Jt{} by \CtxGraniteIntFourGrowthBOneMin--\CtxGraniteIntFourGrowthBOneMax$\times$. Weight
-precision does not shrink the attention work or the cache reads that grow with the context, so
-the INT4 advantage falls from \CtxGranitePrecGainOneKMin--\CtxGranitePrecGainOneKMax$\times$ at 1K
-to \CtxGranitePrecGainMaxKMin--\CtxGranitePrecGainMaxKMax$\times$ at \CtxGraniteMaxPrompt.
-
-\emph{Batching.} Batch~16 is \CtxBatchGainOneKMin--\CtxBatchGainOneKMax$\times$ cheaper than
-batch~1 at 1K prompts but only \CtxBatchGainEightKMin--\CtxBatchGainEightKMax$\times$ at 8K. Memory
-also ends batching early: in BF16, batch~64 fits only up to \CtxBfOneSixMaxPromptBSixFour{}
-prompts and batch~16 up to \CtxBfOneSixMaxPromptBOneSix{} (INT4 with an FP8 cache:
-\CtxIntFourMaxPromptBSixFour{} and \CtxIntFourMaxPromptBOneSix).
-
-\emph{Short prompts and prefill.} Short prompts work the other way: at batch~64, 128-token
-prompts cost \CtxShortPromptBSixFourMin--\CtxShortPromptBSixFourMax$\times$ the 1K value. Prefill
-energy per prompt token is lowest around \CtxPrefillMinLenASixZeroZeroZero{} tokens and is
-\CtxPrefillMaxOverMinASixZeroZeroZero$\times$ (A6000) to \CtxPrefillMaxOverMinLFourZeros$\times$
-(L40S) higher at \CtxGraniteMaxPrompt, the quadratic attention cost. For Llama-3-8B (4K at most),
-the growth from 1K to 4K at batch~1 is \CtxLlamaBfOneSixGrowthBOneMin--\CtxLlamaBfOneSixGrowthBOneMax$\times$
-in BF16.
-% --- END sections/results_e7 ---
-% --- BEGIN sections/results_e8 ---
-\subsection{Output length (E8)}
-\label{sec:outlen}
-With 1K prompts and 128 to 4K output tokens, output length hardly matters at batch~1: a
-configuration's \Jt{} stays within \OutLenBOneMaxDevPct\% of its median, because each step still
-reads all the weights. At batch~64 it matters. Answers of 128 tokens cost
-\OutLenShortBSixFourMin--\OutLenShortBSixFourMax$\times$ as much per output token as 1K answers,
-because the prompt's prefill is spread over fewer generated tokens and new prompts keep
-interrupting the decode batch. Energy per output token is therefore a property of the request
-mix, not only of the hardware and the precision.
-% --- END sections/results_e8 ---
-% --- BEGIN sections/results_e9 ---
-\subsection{Open-loop arrivals (E9)}
+\subsection{Open-Loop Arrivals (E9)}
 \label{sec:openloop}
 \begin{figure}[t]\centering
 \includegraphics[width=\linewidth]{figures/e9_openloop.png}
-\caption{Open-loop (Poisson) arrivals of the main workload. Top: \Jt{} vs.\ offered load
-(fraction of the batch-64 capacity measured in E3). Bottom: p90 time to first token.}
-\label{fig:openloop}
+\caption{Open-loop (Poisson) arrivals. Top: \Jt{} vs.\ offered load (fraction of batch-64 capacity). Bottom: p90 TTFT.}\label{fig:openloop}
 \end{figure}
-A real service does not choose its batch; its arrivals do. E9 offers Poisson traffic at
-\OpenLowLoad{} to \OpenHighLoad{} of each configuration's batch-64 capacity
-(Fig.~\ref{fig:openloop}). The main result is that the closed-loop batch curves carry over.
-\Jt{} under open-loop load is close to the closed-loop \Jt{} at the same realized concurrency
-(the time-weighted number of requests in flight, interpolated log-log between measured
-batches): the difference is \OpenVsClosedPctMin{} to \OpenVsClosedPctMax\% (median
-\OpenVsClosedPctMedian\%). The batch curves of Sec.~\ref{sec:q1} therefore apply once the batch
-is read as the average concurrency the load produces.
+Real traffic arrives randomly rather than in fixed batches. Under Poisson arrivals (Fig.~\ref{fig:openloop}, Table~\ref{tab:extsummary}), our closed-loop batch curves still predict energy well once batch size is read as the average number of requests in flight. Small gaps at very low or very high load come from traffic bursts: at low load, idling between brief overlaps is slightly cheaper than holding constant low concurrency; at high load, bursts push concurrency onto the flatter part of the throughput curve. Overall, running a server at low utilization costs roughly an order of magnitude more energy per token than running near capacity, while pushing too close to capacity causes queues and a sharp jump in TTFT. Under a tight TPOT target, INT4 sustains much higher offered load than BF16, echoing Section~\ref{sec:slo}.
 
-The residual follows the load: a median of \OpenVsClosedLowPctMedian\%
-(\OpenVsClosedLowPctMin{} to \OpenVsClosedLowPctMax\%) at \OpenLowLoad{} of capacity and
-\OpenVsClosedHighPctMedian\% (\OpenVsClosedHighPctMin{} to \OpenVsClosedHighPctMax\%) at
-\OpenHighLoad. This is consistent with how the load fluctuates. At low load the server idles at
-low power between requests and serves a few at once when they overlap, which is cheaper than
-holding the same mean concurrency steadily. At high load the concurrency fluctuates on a
-throughput curve that is already flattening, which is dearer.
-
-The cost of low utilization is large. At \OpenLowLoad{} of capacity the server holds
-\OpenLowLoadConcMin--\OpenLowLoadConcMax{} requests on average and \Jt{} is
-\OpenLowLoadPenaltyMin--\OpenLowLoadPenaltyMax$\times$ that at \OpenHighLoad{}, although the A6000
-still draws \OpenLowLoadPowerASixZeroZeroZeroMin--\OpenLowLoadPowerASixZeroZeroZeroMax\,W. For a
-deployment, utilization is the batching lever: the same hardware and precision cost an order of
-magnitude more per token at low load.
-
-Latency follows the same curve. Up to \OpenBelowHighLoad{} of capacity vLLM's queue stays empty
-(at most \OpenWaitBelowHighMax{} requests waiting on average) and the p90 time to first token
-stays below \OpenTtftNinetyBelowHighMaxS\,s. At \OpenHighLoad{} bursts exceed the 64-sequence
-limit, requests queue in every configuration (\OpenWaitHighMin--\OpenWaitHighMax{} waiting on
-average), and the p90 time to first token rises \OpenTtftRiseMin--\OpenTtftRiseMax$\times$, to
-\OpenTtftNinetyHighSMin--\OpenTtftNinetyHighSMax\,s (median \OpenTtftNinetyHighSMedian\,s).
-\ifdefined\OpenSloTwoFiveN
-With a 25\,ms p90 TPOT target, BF16 meets it at no load for \OpenSloTwoFiveBfNone{} of
-\OpenSloTwoFiveN{} GPU--model pairs, while INT4 meets it up to
-\OpenSloTwoFiveIntMaxLoadMin--\OpenSloTwoFiveIntMaxLoadMax{} of capacity, the open-loop
-counterpart of Sec.~\ref{sec:slo}.
-\fi
-% --- END sections/results_e9 ---
-% --- BEGIN sections/results_e10 ---
-\subsection{Tensor parallelism (E10)}
+\subsection{Tensor Parallelism (E10) and Mixture of Experts (E11)}
 \label{sec:tp}
-\begin{figure}[t]\centering
-\includegraphics[width=\linewidth]{figures/e10_tp.png}
-\caption{\Jt{} vs.\ batch for tensor parallelism ($\mathrm{TP}=2$, dashed, summed over two RTX A6000s)
-and single-card execution ($\mathrm{TP}=1$, solid), both in BF16.}
-\label{fig:tp}
-\end{figure}
-Tensor parallelism splits the weights and attention heads across GPUs, at the price of
-inter-GPU communication (all-reduce over PCIe) and a second powered board.
-Figure~\ref{fig:tp} compares two-way tensor parallelism ($\mathrm{TP}=2$, energy summed across
-both RTX A6000s) with single-card execution ($\mathrm{TP}=1$) on the dense BF16 models.
-
-The energy cost is modest. Across all batches and dense models, $\mathrm{TP}=2$ raises \Jt{} by
-\TpOverOneAllMin--\TpOverOneAllMax$\times$ (median \TpOverOneAllMedian$\times$). At batch~1 the
-communication overhead is small: \Jt{} grows by \TpOverOneBOneMin--\TpOverOneBOneMax$\times$ while
-per-token latency nearly halves (p50 TPOT drops from 23--25\,ms to 13--14\,ms). At batch~64 the
-all-reduces over PCIe take a larger share of each step and raise \Jt{} by
-\TpOverOneBSixFourMin--\TpOverOneBSixFourMax$\times$ (median \TpOverOneBSixFourMedian$\times$).
-Tensor parallelism therefore costs 4--19\% more energy per token and buys about half the decode
-latency.
-
-It also makes possible models that do not fit on one card. The 61\,GB BF16 weights of the MoE
-model Qwen3-30B-A3B cannot fit on a single 48\,GB A6000. Under $\mathrm{TP}=2$ it draws 474\,W
-in total at batch~1 and uses 3.73\,J/token, about half the 7.30\,J/token of Llama-3-8B in the
-same two-card setup, reflecting its 3.3\,B active parameters per token. At batch~64 it reaches
-0.435\,J/token at 560\,W of total board power.
-% --- END sections/results_e10 ---
-% --- BEGIN sections/results_e11 ---
-\subsection{Mixture of experts (E11)}
 \label{sec:moe}
 \begin{figure}[t]\centering
-\includegraphics[width=\linewidth]{figures/e11_moe.png}
-\caption{\Jt{} vs.\ batch for the MoE Qwen3-30B-A3B (dashed) and the dense Llama-3-8B (solid, main grid),
-same GPU and precision. The MoE's FP8 line ends at the largest batch its KV cache holds.}
-\label{fig:moe}
+\includegraphics[width=\linewidth]{figures/e10_tp.png}
+\caption{\Jt{} vs.\ batch for two-GPU TP (dashed, summed over two A6000s) vs.\ single-GPU serving (solid), both in BF16.}\label{fig:tp}
 \end{figure}
-Qwen3-30B-A3B stores 30.5B parameters but routes each token through 8 of its 128 experts per
-layer, so a single token uses 3.3B parameters, fewer than the dense Llama-3-8B's 8.0B
-(Fig.~\ref{fig:moe}). At batch~1 the MoE costs \MoeOverDenseBOneMin--\MoeOverDenseBOneMax$\times$
-the \Jt{} of Llama-3-8B on the same GPU at the same precision.
-
-The advantage does not survive batching. The MoE costs more per token than the dense model
-\MoeCrossPhrase{}, and \MoeOverDenseBOneSixMin--\MoeOverDenseBOneSixMax$\times$ as much at
-batch~16. The reason is that a decode step reads the weights of every expert that any token in
-the batch selects. If routing were uniform, a batch of 4 would touch \MoeExpertPctBFour\% of the
-experts (\MoeParamsReadBFour\,B parameters per step, as many as the dense model) and a batch of 16
-would touch \MoeExpertPctBOneSix\% (\MoeParamsReadBOneSix\,B). Batching therefore buys the MoE
-less: from batch~1 to~28 its \Jt{} falls \MoeBatchGainTwentyEightMin--\MoeBatchGainTwentyEightMax$\times$,
-against \DenseBatchGainTwentyEightMin--\DenseBatchGainTwentyEightMax$\times$ for the dense model.
-Sparsity and batching are not separable levers: both cut the weight bytes read per generated
-token, and a sparse model leaves batching less to amortize.
-% --- END sections/results_e11 ---
-% --- BEGIN sections/results_e12 ---
-\subsection{Model size (E12)}
-\label{sec:modelsize}
+Splitting a dense BF16 model across two A6000 GPUs (TP=2) adds inter-GPU communication and powers a second board, yet the energy penalty is modest (Fig.~\ref{fig:tp}, Table~\ref{tab:extsummary}). On single requests, TP=2 adds very little energy while cutting latency roughly in half; at high batch, PCIe communication takes a larger share and raises \Jt{} slightly more. TP also enables models too large for one card, such as BF16 Qwen3-30B-A3B, which uses roughly half the energy of Llama at batch~1 because it activates far fewer parameters per token.
 
 \begin{figure}[t]\centering
-\includegraphics[width=\linewidth]{figures/e12_modelsize.png}
-\caption{Model size (E12), one row per GPU. Left: decode \Jt{} vs.\ active parameters at batch~1 and~64
-(BF16 solid, INT4 dashed). Lines join the dense models: Qwen2.5-0.5B, 1.5B and 3B (E12) and
-Llama-3-8B and Granite-3.3-8B (main grid, same GPU; lines pass through their mean). Open markers: the Qwen3-30B-A3B MoE in INT4 (E11).
-Right: INT4 gain (BF16 \Jt{} / INT4 \Jt{}) of the dense models.}
-\label{fig:modelsize}
+\includegraphics[width=\linewidth]{figures/e11_moe.png}
+\caption{\Jt{} vs.\ batch for the MoE Qwen3-30B-A3B (dashed) vs.\ dense Llama (solid) on the same GPU and precision.}\label{fig:moe}
 \end{figure}
+That MoE advantage disappears as batches grow (Fig.~\ref{fig:moe}, Table~\ref{tab:extsummary}). On a single request, Qwen3-30B-A3B is much cheaper than dense Llama because each token activates only a small subset of experts. At larger batches, however, different tokens in the same batch route to different experts, forcing the GPU to read almost all experts in every step. As a result, the MoE model crosses over and becomes more expensive per token than the dense model at moderate batches, gaining much less from batching. Sparsity and batching overlap: both reduce weight bytes per token, so a sparse model leaves batching less room to help.
 
-The main grid holds the model size at 8B. E12 adds Qwen2.5 at 0.5B, 1.5B and 3B parameters in
-BF16 and INT4 (W4A16 GPTQ, our recipe) with the main-grid workload, batches, phases and
-repetitions, on the \ModelSizeGpus{}. The 8B points are the main-grid cells of the same GPUs
-(Table~\ref{tab:modelsize}, Fig.~\ref{fig:modelsize}).
+\begin{table*}[t]\centering\small
+\caption{Summary of key metrics from sensor validation, ablations (E5--E6), and workload extensions (E7--E11).}\label{tab:extsummary}
+\fitto{\textwidth}{%
+\begin{tabular}{lll}
+\toprule
+Experiment / Check & Metric & Measured Result \\
+\midrule
+Sensor & Main-grid trace vs.\ counter diff (median / max; \NValid{} runs) & \AgreeMedianPct\% / \AgreeMaxPct\% (Zeus vs.\ counter $\le$\ZeusMaxPct\%) \\
+Consistency & Cell repetition CV (median) / board fingerprint CV (max, \NBoards{} boards) & \CvMedianPct\% / \BoardCvMaxPct\% (range up to \BoardRangeMaxPct\%) \\
+E5 (Weight vs.\ KV) & Weight-only INT4 gain (b1 $\to$ b64) / FP8-KV gain (b1 $\to$ b64) & \WeightGainBOneMedian$\times \to$ \WeightGainBSixFourMedian$\times$ / \KvEightGainBOneMedian$\times \to$ \KvEightGainBSixFourMedian$\times$ \\
+E6 (24\,GB budget) & Max BF16 batch on 24\,GB (Granite / Llama) & \ESixGraniteFit{} / \ESixLlamaFit{} (\ESixGranitePenalty$\times$ / \ESixLlamaPenalty$\times$ higher \Jt{} vs.\ b64) \\
+E7 (Context len.) & Granite b1 \Jt{} growth (1K $\to$ \CtxGraniteMaxPrompt) & \CtxGraniteBfOneSixGrowthBOneMin--\CtxGraniteBfOneSixGrowthBOneMax$\times$ (BF16); INT4 gain shrinks to \CtxGranitePrecGainMaxKMin--\CtxGranitePrecGainMaxKMax$\times$ \\
+E8 (Output len.) & Short (128) vs.\ 1K output \Jt{} (b1 dev / b64 ratio) & within \OutLenBOneMaxDevPct\% (b1) / \OutLenShortBSixFourMin--\OutLenShortBSixFourMax$\times$ higher (b64) \\
+E9 (Open-loop) & Open vs.\ closed \Jt{} (median) / low vs.\ high load penalty & \OpenVsClosedPctMedian\% diff / \OpenLowLoadPenaltyMin--\OpenLowLoadPenaltyMax$\times$ costlier at \OpenLowLoad{} load \\
+E10 (TP=2) & Two-GPU vs.\ one-GPU \Jt{} (overall median; b1 / b64) & \TpOverOneAllMedian$\times$ (\TpOverOneBOneMin--\TpOverOneBOneMax$\times$ at b1; \TpOverOneBSixFourMin--\TpOverOneBSixFourMax$\times$ at b64) \\
+E11 (MoE vs.\ dense) & MoE / dense \Jt{} (b1 $\to$ b16) & \MoeOverDenseBOneMin--\MoeOverDenseBOneMax$\times$ (b1) $\to$ \MoeOverDenseBOneSixMin--\MoeOverDenseBOneSixMax$\times$ (b16; crosses \MoeCrossPhrase) \\
+\bottomrule
+\end{tabular}
+}
+\end{table*}
 
-\paragraph{Energy per token grows a little less than linearly with size.}
-Over the dense models (\ModelSizeMinParams B to \ModelSizeMaxParams B), a power-law fit of BF16
-decode \Jt{} against active parameters $P$ gives $J \propto P^{\alpha}$ with
-$\alpha = \ModelSizeASixZeroZeroZeroScalingExpBOne$ (RTX A6000) and
-\ModelSizeLFourZerosScalingExpBOne{} (L40S) at batch~1, and
-$\alpha = \ModelSizeASixZeroZeroZeroScalingExpBSixFour$ and \ModelSizeLFourZerosScalingExpBSixFour{}
-at batch~64. Batching barely changes the exponent. Going from batch~1 to~64 cuts BF16 \Jt{} by
-\ModelSizeASixZeroZeroZeroBatchGainMin--\ModelSizeASixZeroZeroZeroBatchGainMax$\times$ on the RTX
-A6000 and \ModelSizeLFourZerosBatchGainMin--\ModelSizeLFourZerosBatchGainMax$\times$ on the L40S at
-every size, with no monotonic trend in size (Table~\ref{tab:modelsize}, last column).
-
-\paragraph{The INT4 gain grows with model size.}
-At batch~1, INT4 cuts \Jt{} by \ModelSizeLFourZerosQwenTwoFiveZeroFivebIntGainBOne$\times$ (0.5B),
-\ModelSizeLFourZerosQwenTwoFiveOneFivebIntGainBOne$\times$ (1.5B),
-\ModelSizeLFourZerosQwenTwoFiveThreebIntGainBOne$\times$ (3B) and
-\ModelSizeLFourZerosEightBIntGainBOne$\times$ (8B) on the L40S, and by
-\ModelSizeASixZeroZeroZeroQwenTwoFiveZeroFivebIntGainBOne$\times$,
-\ModelSizeASixZeroZeroZeroQwenTwoFiveOneFivebIntGainBOne$\times$,
-\ModelSizeASixZeroZeroZeroQwenTwoFiveThreebIntGainBOne$\times$ and
-\ModelSizeASixZeroZeroZeroEightBIntGainBOne$\times$ on the RTX A6000. At batch~64 the gains are
-smaller but rise with size in the same way (L40S:
-\ModelSizeLFourZerosQwenTwoFiveZeroFivebIntGainBSixFour$\times$ at 0.5B to
-\ModelSizeLFourZerosEightBIntGainBSixFour$\times$ at 8B; RTX A6000:
-\ModelSizeASixZeroZeroZeroQwenTwoFiveZeroFivebIntGainBSixFour$\times$ to
-\ModelSizeASixZeroZeroZeroEightBIntGainBSixFour$\times$). Every gain stays below the $4\times$ that
-4-bit weights alone would give. Only the linear-layer weights shrink; activations, the KV cache,
-the 16-bit embedding and output layers, and the board's static power do not. The embedding and
-output layers are a larger share of a small model, which is consistent with the smaller gain at
-0.5B. A study that measures one model size would therefore misstate the precision lever for
-other sizes.
-
-\paragraph{Mixture of experts.}
-The Qwen3-30B-A3B MoE (3.3B active of 30.5B parameters, INT4) needs
-\ModelSizeLFourZerosMoeOverThreeBIntBOne$\times$ (L40S) and
-\ModelSizeASixZeroZeroZeroMoeOverThreeBIntBOne$\times$ (RTX A6000) the \Jt{} of the dense
-Qwen2.5-3B (3.1B) at batch~1, and \ModelSizeLFourZerosMoeOverThreeBIntBSixFour$\times$ and
-\ModelSizeASixZeroZeroZeroMoeOverThreeBIntBSixFour$\times$ at batch~64. At batch~1, active
-parameters, not total parameters, set its energy per token; the gap widens with batch as more
-experts are touched (Sec.~\ref{sec:moe}).
-
-\paragraph{Exclusions.}
-\ModelSizeNExcluded{} E12 runs fail the 5\% trace/counter agreement (\ModelSizeExcludedCells; up
-to \ModelSizeMaxTraceGap\%) and are excluded. On the L40S, this cell (BF16 and INT4) has the
-largest gaps of any E12 cell in every repetition, always with the trace above the counter. Its
-prefill-only requests are much shorter than the 100\,ms trace interval, so the trace sees the
-load as power pulses, and its reading depends on how the request rhythm lines up with the
-samples (Sec.~\ref{sec:sensor}). Request length alone does not explain the gap: the 0.5B
-prefill cells on the same GPU have even shorter requests and agree closely. The energy counter,
-which gives \Jt{}, is read only at the window edges, so this sampling effect cannot touch it.
+\subsection{Model Size (E12)}
+\label{sec:modelsize}
+\begin{figure}[t]\centering
+\includegraphics[width=\linewidth]{figures/e12_modelsize.png}
+\caption{Model size sweep (E12), one row per GPU. Left: decode \Jt{} vs.\ active parameters at batch~1 and~64. Right: INT4 gain over BF16.}\label{fig:modelsize}
+\end{figure}
+Table~\ref{tab:modelsize} and Fig.~\ref{fig:modelsize} sweep dense models from small to large alongside the MoE model. Two trends stand out. First, \Jt{} grows slightly less than linearly with model size at both small and large batches, and the batching gain stays roughly an order of magnitude across every model size. Second, the INT4 gain grows steadily with model size: it is modest on the smallest model and approaches a threefold cut on the largest dense models, because unquantized embeddings, output heads, and static board power take up a larger fraction of a tiny model. For the MoE model, single-request energy tracks active parameters (matching the similarly sized dense model), before diverging at high batch as more experts wake up.
 
 % --- BEGIN tables/modelsize ---
 \begin{table*}[t]\centering\small
@@ -2015,124 +1498,20 @@ L40S & Qwen3-30B-A3B (MoE) & 3.3B / 30.5B & -- & -- & 1.17 & 0.143 & -- & -- & -
 }
 \end{table*}
 % --- END tables/modelsize ---
-% --- END sections/results_e12 ---
-% --- BEGIN sections/results_e13 ---
-\subsection{Serving engine (E13)}
-\label{sec:framework}
 
+\subsection{Serving Engine (E13)}
+\label{sec:framework}
 \begin{figure*}[t]\centering
 \includegraphics[width=0.92\textwidth]{figures/e13_engines.png}
-\caption{Decode energy per output token vs.\ batch for three serving engines (BF16, the same weights and
-workload) on the RTX A6000 (top) and the L40S (bottom); the vLLM and SGLang lines overlap up to batch~28. Open diamonds: SGLang with decode CUDA graphs captured up to batch~64
-(its default on these cards stops at 32). Open triangles, dashed: llama.cpp with sampling on the GPU instead of the
-CPU (batches 1, 16 and 64).}
-\label{fig:engines}
+\caption{Decode \Jt{} vs.\ batch for vLLM, SGLang, and llama.cpp (BF16, identical weights and workload). Open diamonds: SGLang with CUDA graphs extended to batch~64. Open triangles: llama.cpp with GPU sampling.}\label{fig:engines}
 \end{figure*}
-
-Every result so far comes from vLLM. E13 asks whether they depend on it. We serve the
-main-grid workload with two other engines, SGLang and llama.cpp, on three model sizes and two
-GPUs (Fig.~\ref{fig:engines}, Table~\ref{tab:engines}).
+Table~\ref{tab:engines} and Fig.~\ref{fig:engines} compare vLLM, SGLang, and llama.cpp on identical BF16 weights.
 
 \paragraph{SGLang matches vLLM until its CUDA graphs run out.}
-Up to batch~28, SGLang's decode \Jt{} is within
-\EngineSglangUpToTwentyEightOverVllmMin--\EngineSglangUpToTwentyEightOverVllmMax$\times$ of
-vLLM's in every cell. From batch~4 up, its prefill energy per prompt token is within
-\EnginePrefillSglangOverVllmFromFourMin--\EnginePrefillSglangOverVllmFromFourMax$\times$ (at
-prefill batch~1, a single short request,
-\EnginePrefillSglangOverVllmBOneMin--\EnginePrefillSglangOverVllmBOneMax$\times$). At decode
-batch~64 the two engines differ on the small models. For Qwen2.5-0.5B, SGLang uses
-\EngineASixZeroZeroZeroQwenTwoFiveZeroFivebSglangOverVllmBSixFour$\times$ (A6000) and
-\EngineLFourZerosQwenTwoFiveZeroFivebSglangOverVllmBSixFour$\times$ (L40S) vLLM's energy per token;
-for Qwen2.5-1.5B, \EngineASixZeroZeroZeroQwenTwoFiveOneFivebSglangOverVllmBSixFour$\times$ and
-\EngineLFourZerosQwenTwoFiveOneFivebSglangOverVllmBSixFour$\times$; for Llama-3-8B,
-\EngineASixZeroZeroZeroLlamaThreeEightbSglangOverVllmBSixFour$\times$ and
-\EngineLFourZerosLlamaThreeEightbSglangOverVllmBSixFour$\times$.
+Up to moderate batch sizes, SGLang and vLLM use nearly the same energy per token in every cell (Table~\ref{tab:engines}). At the largest batch on small models, SGLang falls behind because its default CUDA graph capture stops at mid-sized batches, forcing host-side kernel launches that leave the GPU waiting. Lower board power did not save energy because throughput dropped even more. Extending SGLang's CUDA graph capture to cover the largest batch closes almost the entire gap (Fig.~\ref{fig:engines}).
 
-The cause is CUDA graphs. On 48\,GB cards SGLang captures decode graphs only up to batch~32, so
-at batch~64 it launches every kernel from the host, and for a small model the GPU waits between
-kernels. Qwen2.5-0.5B on the L40S drew \EngineLFourZerosQwenTwoFiveZeroFivebSglangPowerBSixFour\,W
-instead of vLLM's \EngineLFourZerosQwenTwoFiveZeroFivebVllmPowerBSixFour\,W, but produced
-\EngineLFourZerosQwenTwoFiveZeroFivebSglangTokPerSBSixFour{} instead of
-\EngineLFourZerosQwenTwoFiveZeroFivebVllmTokPerSBSixFour{} tokens/s: lower power did not mean lower
-energy. With decode graphs captured up to batch~64, the same cell ran at
-\EngineLFourZerosQwenTwoFiveZeroFivebSglangGraphsTokPerSBSixFour{} tokens/s and
-\EngineLFourZerosQwenTwoFiveZeroFivebSglangGraphsPowerBSixFour\,W. Across all six cells, captured
-graphs lowered SGLang's batch-64 \Jt{} by
-\EngineSglangGraphsGainMin--\EngineSglangGraphsGainMax$\times$ (most for the smallest model), to
-\EngineSglangGraphsOverVllmMin--\EngineSglangGraphsOverVllmMax$\times$ of vLLM's. With its
-defaults, SGLang's batch gain from 1 to 64 is
-\EngineSglangBatchGainMin--\EngineSglangBatchGainMax$\times$ (vLLM
-\EngineVllmBatchGainMin--\EngineVllmBatchGainMax$\times$).
-
-\paragraph{llama.cpp matches vLLM at batch~1 and falls behind as the batch grows.}
-At batch~1, llama.cpp's decode \Jt{} is close to vLLM's:
-\EngineLlamacppEightbOverVllmBOneMin--\EngineLlamacppEightbOverVllmBOneMax$\times$ for Llama-3-8B
-and \EngineLlamacppSmallOverVllmBOneMin--\EngineLlamacppSmallOverVllmBOneMax$\times$ for the two
-Qwen2.5 models. Its batch gain from 1 to 64 is
-\EngineLlamacppBatchGainMin--\EngineLlamacppBatchGainMax$\times$ (vLLM
-\EngineVllmBatchGainMin--\EngineVllmBatchGainMax$\times$), and at batch~64 it uses
-\EngineLlamacppSmallOverVllmBSixFourMin--\EngineLlamacppSmallOverVllmBSixFourMax$\times$ vLLM's
-energy per token on the Qwen2.5 models and
-\EngineLlamacppEightbOverVllmBSixFourMin--\EngineLlamacppEightbOverVllmBSixFourMax$\times$ on
-Llama-3-8B.
-
-On the small models the GPU waits. At batch~64 llama.cpp drew
-\EngineLlamacppSmallPowerBSixFourMin--\EngineLlamacppSmallPowerBSixFourMax\,W, nearer the
-\EngineLlamacppSmallIdlePowerBSixFourMin--\EngineLlamacppSmallIdlePowerBSixFourMax\,W the same
-boards drew idle before each run than vLLM's
-\EngineVllmSmallPowerBSixFourMin--\EngineVllmSmallPowerBSixFourMax\,W, and generated
-\EngineLlamacppSmallTokPerSBSixFourMin--\EngineLlamacppSmallTokPerSBSixFourMax{} tokens/s (vLLM
-\EngineVllmSmallTokPerSBSixFourMin--\EngineVllmSmallTokPerSBSixFourMax). Its batch-64 throughput
-barely depends on model size (Llama-3-8B:
-\EngineLlamacppEightbTokPerSBSixFourMin--\EngineLlamacppEightbTokPerSBSixFourMax{} tokens/s), so for
-the small models the limit is outside the GPU.
-
-One host-side cost is sampling. By default llama.cpp copies each request's logits to the host
-and picks the next token there, request by request, over the whole vocabulary (151{,}936 tokens
-for Qwen2.5, 128{,}256 for Llama-3). With its experimental GPU sampling instead
-(Fig.~\ref{fig:engines}, open triangles), the Qwen2.5 models' \Jt{} fell by
-\EngineLlamacppGpuSamplingSmallGainBSixFourMin--\EngineLlamacppGpuSamplingSmallGainBSixFourMax$\times$
-at batch~64 and
-\EngineLlamacppGpuSamplingSmallGainBOneSixMin--\EngineLlamacppGpuSamplingSmallGainBOneSixMax$\times$
-at batch~16 (most for the smallest model; at batch~1,
-\EngineLlamacppGpuSamplingSmallGainBOneMin--\EngineLlamacppGpuSamplingSmallGainBOneMax$\times$),
-to \EngineLlamacppGpuSamplingSmallOverVllmBSixFourMin--\EngineLlamacppGpuSamplingSmallOverVllmBSixFourMax$\times$
-of vLLM's at batch~64. Sampling is thus a large part of the gap on the small models, but not
-all of it.
-
-On Llama-3-8B the gap is widest at batch~16 and~28. There llama.cpp drew
-\EngineLlamacppEightbMidPowerRatioMin--\EngineLlamacppEightbMidPowerRatioMax$\times$ vLLM's power
-but produced only \EngineLlamacppEightbMidTokRatioMin--\EngineLlamacppEightbMidTokRatioMax$\times$
-its tokens/s (median time per output token
-\EngineLlamacppEightbMidTpotMsMin--\EngineLlamacppEightbMidTpotMsMax\,ms against
-\EngineVllmEightbMidTpotMsMin--\EngineVllmEightbMidTpotMsMax\,ms), so it used
-\EngineLlamacppEightbMidOverVllmMin--\EngineLlamacppEightbMidOverVllmMax$\times$ vLLM's energy per
-token. GPU sampling cut its batch-16 \Jt{} by
-\EngineLlamacppGpuSamplingEightbGainBOneSixMin--\EngineLlamacppGpuSamplingEightbGainBOneSixMax$\times$,
-so this gap too is partly host-side time, even though the board drew close to vLLM's power. At
-batch~64 the gain was at most \EngineLlamacppGpuSamplingEightbGainBSixFourMax$\times$, leaving
-llama.cpp at
-\EngineLlamacppGpuSamplingEightbOverVllmBSixFourMin--\EngineLlamacppGpuSamplingEightbOverVllmBSixFourMax$\times$
-of vLLM's. With GPU sampling, llama.cpp's batch gain from 1 to 64 is
-\EngineLlamacppGpuSamplingBatchGainMin--\EngineLlamacppGpuSamplingBatchGainMax$\times$ across all
-six cells. In prefill llama.cpp drew
-\EnginePrefillLlamacppPowerRatioMin--\EnginePrefillLlamacppPowerRatioMax$\times$ vLLM's power and
-used \EnginePrefillLlamacppOverVllmBOneMin--\EnginePrefillLlamacppOverVllmBOneMax$\times$ vLLM's
-energy per prompt token at batch~1 and
-\EnginePrefillLlamacppOverVllmFromFourMin--\EnginePrefillLlamacppOverVllmFromFourMax$\times$ from
-batch~4, most for the smallest model.
-
-\paragraph{What carries over.}
-Batching lowered energy per token in all three engines, but by how much depends on whether the
-engine keeps the GPU busy as the batch grows. For Llama-3-8B, the main-grid model, the batch
-gain from 1 to 64 is \EngineEightbBatchGainMin--\EngineEightbBatchGainMax$\times$ across the
-three engines and both GPUs. For the Qwen2.5 models it is
-\EngineLlamacppSmallBatchGainMin--\EngineLlamacppSmallBatchGainMax$\times$ with llama.cpp, against
-\EngineVllmSmallBatchGainMin--\EngineVllmSmallBatchGainMax$\times$ with vLLM. The batch factor of
-Section~\ref{sec:q1} therefore assumes an engine that keeps the GPU fed, as vLLM does on every
-model here and SGLang does once its CUDA graphs cover the batch. An engine that leaves the GPU
-waiting at high batch, as llama.cpp does with small models, loses much of the gain; moving one
-host-side step (sampling) to the GPU recovers part of it.
+\paragraph{llama.cpp matches at batch~1 but trails at high batch.}
+On single requests, llama.cpp is close to vLLM across all models. As batch size grows, however, llama.cpp falls well behind on small models because the GPU spends much of its time waiting on the host, drawing near-idle power and capping throughput regardless of model size. Moving token sampling from CPU to GPU recovers a large share of that lost efficiency (Fig.~\ref{fig:engines}), confirming that host overhead was starving the GPU. On the larger Llama model, where GPU compute dominates, all three engines achieve strong batching gains (Table~\ref{tab:engines}). Overall, the large batching saving from Section~\ref{sec:q1} carries across engines whenever the engine keeps the GPU fed.
 
 % --- BEGIN tables/engines ---
 \begin{table*}[t]\centering\small
@@ -2165,40 +1544,16 @@ L40S & Qwen2.5-1.5B & llama.cpp & 1.51 & 0.186 & 8.13$\times$ & 1.12$\times$ & 3
 }
 \end{table*}
 % --- END tables/engines ---
-% --- END sections/results_e13 ---
-% (Omitted sections/results_power: \ReadyPower not defined)
-% --- END sections/results_ext ---
-% --- END sections/results ---
-% --- BEGIN sections/q2 ---
+
 \section{Q2: Published Figures as Reference Points}
 \label{sec:q2}
 
-We did not have access to the specialized accelerators, so we cannot measure them. What we can
-do is place each published figure that converts to \Jt{} next to our closest cell
-(Table~\ref{tab:q2}) and list every setup difference (in the released CSV) without correcting
-for it. The figures measure quite different things:
-
+Because we do not have access to specialized accelerators, we place every published figure that converts to \Jt{} next to our closest measured GPU cell (Table~\ref{tab:q2}, Fig.~\ref{fig:q2}) and list the setup differences without altering the numbers. The sources measure very different things:
 \begin{itemize}\setlength\itemsep{1pt}
-\item \textbf{NorthPole rack}~\cite{debole2025northpole} serves Granite-3.3-8B-Instruct (A8-C8-W4,
-batch 28, 1k prompt + 1k output, the same split as ours) on 84 cards in six servers. Combining
-the measured 10.0\,kW for that deployment (Sec.~VI-C) with its end-to-end output throughput of
-9{,}552\,tok/s (Table~II) gives \(\approx\)1.05\,\Jt{} at the \emph{server} boundary. Card
-power is not reported. The allocated 50\,W card envelope bounds the card-level value at
-\(\le\)0.44\,\Jt{}.
-\item \textbf{NorthPole appliance}~\cite{appuswamy2024northpole} serves a 3B model (w4a4, INT4 KV,
-batch 28, 1k+1k) at 42.19 tokens/s/W with \emph{measured} card power, i.e.\ 0.024\,\Jt{}. The
-same paper's GPU rows (L4, L40S, A100, H100 with vLLM~0.5.4 and GPTQ Marlin kernels) divide
-throughput by \emph{rated TDP} for every batch size. They are upper bounds, not measurements.
-\item \textbf{WaferLLM}~\cite{he2025waferllm} reports single-request decode throughput (TPR =
-1/TPOT) on a Cerebras WSE-2 and on A100s for Llama-3-8B (FP16, 4K context), and energy only as
-\emph{ratios}. With an A100 at its 400\,W TDP, the reported A100/WSE-2 ratio of 0.92
-implies \(\approx\)15\,kW for the WSE-2 and \(\approx\)5.6\,\Jt{} at batch~1. The 2.22 and
-7.02 ratios against 8 and 16 A100s are consistent with the same assumption.
-\item \textbf{SHIP}~\cite{bitar2026ship} (Groq LPUv1) gives provisioned power (388\,W per LPU vs
-1{,}788\,W per B200 GPU in a DGX) but no energy per token. \textbf{TPU~v4}~\cite{jouppi2023tpuv4}
-compares training only (1.3--1.9$\times$ less power than an A100). \textbf{Gemini}~\cite{elsworth2025google}
-reports Wh per prompt (0.10--0.24\,Wh depending on the boundary) without token counts. We use
-these as context only.
+\item \textbf{NorthPole rack}~\cite{debole2025northpole} serves Granite at the same batch and token lengths as ours, reporting measured \emph{server-level} power alongside a per-card power envelope bound.
+\item \textbf{NorthPole appliance}~\cite{appuswamy2024northpole} measures card power on a smaller model with aggressive 4-bit weights, activations, and KV cache. Its GPU comparison rows divide throughput by \emph{rated TDP} instead of measuring power, making them upper bounds.
+\item \textbf{WaferLLM}~\cite{he2025waferllm} reports single-request Llama decode speed and energy only as ratios against A100s assumed to run at rated TDP.
+\item \textbf{SHIP}~\cite{bitar2026ship}, \textbf{TPU~v4}~\cite{jouppi2023tpuv4}, and \textbf{Gemini}~\cite{elsworth2025google} report provisioned power, training power, or prompt energy without token counts, so we use them as context only.
 \end{itemize}
 
 % --- BEGIN tables/q2 ---
@@ -2230,52 +1585,19 @@ NVIDIA A100 x16 & [11] & card & 39 & 6.91 & 5.90 (L40) & 0.15 \\
 \end{table*}
 % --- END tables/q2 ---
 
-% --- BEGIN sections/q2_results ---
 \begin{figure}[t]\centering
 \includegraphics[width=\linewidth]{figures/q2_comparison.png}
-\caption{Published \Jt{} (diamonds; hollow = rated, derived or upper bound) next to our closest
-measured cell on the RTX A6000 (circle) and on the most efficient other GPU (square). Labels give
-the published model, batch and measurement boundary. Log scale.}
-\label{fig:q2}
+\caption{Published \Jt{} (diamonds; hollow = rated, derived, or upper bound) next to our closest measured cell on A6000 (circle) and our best GPU (square). Log scale.}\label{fig:q2}
 \end{figure}
 
-\paragraph{All figures fall within one order of magnitude of ours.}
-For each of the \QTwoNRows{} convertible published figures, our closest cell on the
-best-matching GPU is within a factor of $10^{\QTwoMaxOrders}$ (Fig.~\ref{fig:q2}). In each case
-the gap is explained by setup differences rather than by architecture alone.
-
-\emph{NorthPole rack, same model and batch.} The rack's Granite-3.3-8B instance uses
-\QTwoNpOneZeroServerPub\,\Jt{} at the server boundary. Our board-level INT4 cells at batch~28 use
-\QTwoNpOneZeroServerOursMin--\QTwoNpOneZeroServerOursMax\,J, i.e.\
-\QTwoNpOneZeroServerRatioMin--\QTwoNpOneZeroServerRatioMax$\times$ the published value. Even the
-card-level upper bound (50\,W per card) is about twice our value
-(ours/published = \QTwoNpOneZeroCardEnvelopeRatioMin--\QTwoNpOneZeroCardEnvelopeRatioMax). The
-two systems optimize for different things. NorthPole's per-user inter-token latency is 2.8\,ms,
-while our GPUs need \TpotNpPointMinMs--\TpotNpPointMaxMs\,ms per token at the same batch. At this
-operating point, NorthPole's published advantage is in latency, not in energy per token.
-
-\emph{NorthPole appliance, smaller model.} The 16-card appliance's 3B model uses
-\QTwoNpNineCardPub\,\Jt{} (measured card power). Our 8B INT4 cells at batch~28 are
-\QTwoNpNineCardRatioMin--\QTwoNpNineCardRatioMax$\times$ higher. Roughly a factor of 2.7 is model
-size (3B vs.\ 8B parameters). The rest comes from w4a4 compute with an INT4 KV cache and from
-keeping weights and KV caches in on-chip SRAM, which is exactly the data movement our GPUs pay
-for.
-
-\emph{Rated-power GPU baselines.} The same paper's L4, L40S, A100 and H100 figures divide
-throughput by rated TDP for a 3B model. For \QTwoRatedAllAbove{} \QTwoRatedN{} of them, our
-measured 8B value on the best GPU is higher (\QTwoRatedRatioMin--\QTwoRatedRatioMax$\times$),
-consistent with a model of 2.7$\times$ fewer parameters. The TDP assumption works in the other
-direction and inflates them (by up to $4.1\times$ according to ML.ENERGY~\cite{chung2025mlenergy}).
-For the cards we have, we can measure by how much (Table~\ref{tab:tdp}). The A6000 runs at
-\TdpASixZeroZeroZeroFracMinPct--\TdpASixZeroZeroZeroFracMaxPct\% of its rated power in every decode
-cell, so a TDP-based figure is accurate there. The L40S draws only
-\TdpLFourZerosFracMinPct--\TdpLFourZerosFracMaxPct\%, least at small batch, so TDP overstates its
-energy by up to \TdpLFourZerosOverstateMax$\times$. Replacing the 350\,W in the published L40S rows
-with the power our L40S draws in the matching cell (INT4 weights, 16-bit KV cache, same batch)
-lowers them to \QTwoRescaledNpNineLFourZerosBOne\,\Jt{} at batch~1
-($\times$\QTwoRescaledNpNineLFourZerosBOneFactor) and \QTwoRescaledNpNineLFourZerosBSixFour\,\Jt{}
-at batch~64 ($\times$\QTwoRescaledNpNineLFourZerosBSixFourFactor). This correction combines their
-throughput with our power, so it is an estimate, not a measurement.
+\paragraph{All published figures fall within an order of magnitude of ours.}
+Every convertible published number lands within an order of magnitude of our closest GPU cell (Table~\ref{tab:q2}, Fig.~\ref{fig:q2}), and the gaps track setup differences rather than hardware alone:
+\begin{itemize}\setlength\itemsep{1pt}
+\item \emph{NorthPole rack (same model and batch):} Our board-level INT4 cells use substantially less \Jt{} than NorthPole's server-level figure, and roughly half its card-envelope bound. The two systems target different goals: NorthPole delivers much lower per-token latency, so its advantage at this operating point is speed rather than energy per token.
+\item \emph{NorthPole appliance (smaller model):} Its measured card energy is much lower than our larger Granite runs, but a large part of that gap is simply model size, with the rest coming from 4-bit activations/KV cache and on-chip SRAM.
+\item \emph{Rated-power GPU rows:} Using rated TDP distorts GPU baselines differently per card (Table~\ref{tab:tdp}). The A6000 sits near its power cap in every decode cell, so TDP estimates are close there, whereas the L40S runs well below its cap at small batches, causing TDP to noticeably overstate its energy.
+\item \emph{WaferLLM (single request):} WaferLLM's implied batch-1 Llama energy is nearly the same as our single-GPU BF16 runs (and stays close when matched to WaferLLM's longer prompt length in E7). Its headline multi-fold advantage comes from comparing against a large multi-GPU A100 cluster serving a single unbatched request, whereas batching alone gives a single GPU another order-of-magnitude reduction.
+\end{itemize}
 
 % --- BEGIN tables/tdp ---
 \begin{table}[t]\centering\small
@@ -2294,133 +1616,22 @@ L40S & 350 & 67--80 & 84--95 & 1.50$\times$ \\
 \end{table}
 % --- END tables/tdp ---
 
-\emph{WaferLLM, single request.} At batch~1, the WSE-2's implied
-\QTwoWaferOneOneWseTwoDecodePub\,\Jt{} for Llama-3-8B is within
-\QTwoWaferOneOneWseTwoDecodeRatioMin--\QTwoWaferOneOneWseTwoDecodeRatioMax$\times$ of our
-single-GPU decode-only values (\QTwoWaferOneOneWseTwoDecodeOursMin--\QTwoWaferOneOneWseTwoDecodeOursMax\,J).
-WaferLLM's $7\times$ advantage is relative to 16 tensor-parallel A100s serving one request; our
-single GPUs use
-\QTwoWaferOneOneAOneZeroZeroxOneSixDecodeRatioMin--\QTwoWaferOneOneAOneZeroZeroxOneSixDecodeRatioMax$\times$
-of that baseline's energy. The gap therefore reflects multi-GPU scaling at batch~1, not a single
-GPU's efficiency. Neither system is batched, and batching alone gives our GPUs another order of
-magnitude (Sec.~\ref{sec:q1}).
-\ifdefined\WaferMatchedLFourZerosDecodeOnlyJ
-WaferLLM reports a 4K context, and E7 measures that workload directly. With a 4K-token prompt
-and 1K output tokens, our batch-1 Llama-3-8B BF16 decode-only energy is
-\WaferMatchedLFourZerosDecodeOnlyJ\,J per token on the L40S (\WaferMatchedLFourZerosOverWse$\times$
-the WSE-2's implied value)%
-\ifdefined\WaferMatchedASixZeroZeroZeroDecodeOnlyJ{} and \WaferMatchedASixZeroZeroZeroDecodeOnlyJ\,J on the A6000
-(\WaferMatchedASixZeroZeroZeroOverWse$\times$)\fi. That is \WaferMatchedLFourZerosVsOneK$\times$ our
-L40S value with a 1K prompt, so the comparison above holds at WaferLLM's context.
-\fi
-% --- END sections/q2_results ---
-% --- END sections/q2 ---
-% --- BEGIN sections/discussion ---
 \section{Discussion}
 \label{sec:discussion}
 
-% RESULTS-DEPENDENT DISCUSSION: written after the grid (see results.tex).
-% --- BEGIN sections/discussion_results ---
-\paragraph{What the decomposition implies.}
-On these GDDR6 GPUs, an 8B model's energy per token is set mostly by how many tokens share each
-read of the weights. Batch size is therefore the first knob for an operator: going from 1 to 64
-concurrent requests saves more than every precision and hardware change we measured combined.
-Precision is the second knob, and its value depends on the batch. Low-bit weights matter most
-when batches are small (latency-bound serving); a low-bit KV cache matters most when batches
-are large (Sec.~\ref{sec:e5}). Hardware generation, at fixed precision and batch, is worth only
-$\approx$\GpuAllMedian$\times$ between an Ampere and an Ada card with similar memory bandwidth.
-Its larger effect is indirect: FP8 tensor cores let FP8 keep paying off at large batch.
+\paragraph{What the breakdown implies.}
+On commodity GPUs, LLM decode energy per token is driven mostly by how many requests share each read of the weights. Increasing batch size should therefore be the first priority: raising concurrency saves more energy than all precision and GPU-generation upgrades we tested combined (Table~\ref{tab:factors}). Lowering precision is the second most impactful choice, and which component matters depends on load: low-bit weights help most on small, latency-bound batches, while a low-bit KV cache helps most on large batches (Table~\ref{tab:extsummary}). At fixed precision, moving between comparable GPU generations gives only a modest direct saving; its bigger payoff is unlocking native FP8 compute at high batch.
 
-\paragraph{Reading published numbers.}
-Our Q2 comparison suggests a checklist for any J/token claim: (i)~the measurement boundary
-(chip, card, server, facility); (ii)~whether power was measured or taken from a rating;
-(iii)~the batch size, and whether the comparison point was batched; (iv)~the model size and the
-precision of weights and KV cache. Each of these moves a figure by 2$\times$ or more (the
-boundary alone by 2.4$\times$ for Gemini, rated vs.\ measured power by up to 4.1$\times$, batch
-by \BatchOneToSixtyFourMedian$\times$), as much as or more than the architectural differences
-the papers emphasize.
+\paragraph{A checklist for reading published numbers.}
+Our Q2 comparison suggests four checks for any \Jt{} claim: (i)~the measurement boundary (chip, board, server, or facility); (ii)~whether power was measured or taken from rated TDP; (iii)~the batch size on both sides; and (iv)~model size plus weight and KV precision. Each of these can easily double or triple a reported number---or even shift it by an order of magnitude---often overshadowing the chip architecture itself.
 
-\paragraph{Lessons from measuring GPU energy.}
-Three problems came up that generic tooling would not have flagged.
-
-\emph{Do not poll the energy counter.} NVML's energy counter on the RTX A6000 under-reports when
-it is read often. Had we kept reading it in our 100\,ms trace, every A6000 number would have
-been \CounterPollAbsOneZeroZeroms--\PilotSteadyDiffPct\% too low (controlled test and pilot run).
-The counter must be read only at the window edges, with any trace taken from the power fields.
-
-\emph{Size closed-loop windows from a full wave.} Sizing the window from the first completion
-fails in compute-bound prefill, where requests in a wave finish one after another; such runs
-over-run $B$-fold. The results stay valid, but they cost $B$ times the GPU time.
-
-\emph{Fingerprint every board.} A fixed matmul before serving caught a GPU with uncorrectable
-ECC errors before it measured anything, and it bounds board-to-board variation in every
-comparison.
-% --- END sections/discussion_results ---
-
-\subsection{Limitations}
-
-\paragraph{Deviations from the proposal.}
-(i)~\emph{No L4.} The cluster has no L4, so the GPU factor compares the cards we could obtain,
-anchored on the RTX A6000. The ``memory limits batch'' effect we expected from the L4's 24\,GB is
-therefore not measured directly; we report each card's KV-cache capacity instead
-(Table~\ref{tab:jpt}) and emulate the L4's budget in E6.
-(ii)~\emph{Energy counter.} On the A6000, reading the NVML energy counter frequently made it
-under-report (Sec.~\ref{sec:sensor}). Every run therefore reads the counter only at the window
-edges, as Zeus does, and samples only the power fields in between.
-(iii)~\emph{Harness.} The measurement process was re-implemented in Rust. Python is used for
-analysis, the sensor microbenchmark, quantization and accuracy, and Zeus runs as a sidecar on
-the same NVML counter.
-(iv)~\emph{Llama weights.} Llama-3-8B was served from an ungated mirror whose weight files are
-byte-identical to Meta's release (every LFS pointer has the same git object id, and the SHA-256
-digests are verified after download).
-(v)~\emph{Extensions.} E7--E13 were added after the proposal (E7--E11 in response to review). The
-MoE model uses Qwen's own FP8 and INT4 checkpoints rather than our quantization recipe, and its
-BF16 weights are measured only with two-way tensor parallelism (Sec.~\ref{sec:extmethod}).
-
-\paragraph{Measurement boundary.} NVML measures the GPU board only. Host CPU, DRAM, networking,
-power-supply losses and facility overhead (PUE) are excluded. Google's data suggest these add
-about 1.7$\times$ to accelerator energy in production~\cite{elsworth2025google}. Our
-idle-subtracted values remove the board's idle draw, but not that of the rest of the system.
-\ifdefined\ReadyPower For power planning the time scale matters as well as the average: a board
-moves between idle and \PowStepOnMaxPct\% of TDP above idle within about a second
-(Sec.~\ref{sec:power}), so coordinated starts and stops, not steady serving, set the largest
-swings in a fleet's draw.\fi
-
-\paragraph{Workload and model scope.} The main grid gives every request exactly 1{,}024 prompt
-and 1{,}024 output tokens at fixed concurrency, to isolate the three factors. The extensions
-test how far that carries: prompt length\ifdefined\ReadyContext{} (Sec.~\ref{sec:context})\fi,
-output length\ifdefined\ReadyOutLen{} (Sec.~\ref{sec:outlen})\fi, Poisson arrivals\ifdefined\ReadyOpen{}
-(Sec.~\ref{sec:openloop})\fi, latency targets (Sec.~\ref{sec:slo}), scale-out to two GPUs\ifdefined\ReadyTp{} (Sec.~\ref{sec:tp})\fi,
-mixture of experts\ifdefined\ReadyMoe{} (Sec.~\ref{sec:moe})\fi,\ifdefined\ReadyFramework\else{} and\fi{} model size from 0.5B to 8B\ifdefined\ReadyModelSize{} (Sec.~\ref{sec:modelsize})\fi\ifdefined\ReadyFramework,
-and the serving engine (Sec.~\ref{sec:framework})\fi.
-\ifdefined\ReadyFramework The engine comparison qualifies the batch factor. For Llama-3-8B it
-holds across vLLM, SGLang and llama.cpp (batch gain
-\EngineEightbBatchGainMin--\EngineEightbBatchGainMax$\times$), but llama.cpp leaves the GPU waiting
-at high batch on the 0.5B and 1.5B models and gains only
-\EngineLlamacppSmallBatchGainMin--\EngineLlamacppSmallBatchGainMax$\times$ there, so the batch factor
-assumes an engine that keeps the GPU busy (Sec.~\ref{sec:framework}). \fi Absolute values for a
-real service will differ; the extensions show in which direction and roughly by how much.
-
-\paragraph{Published figures.} The Q2 values were transcribed from the papers with page and
-table locations and verified against the published texts (Table~\ref{tab:q2}). Several are
-derived from rated or provisioned power rather than measurements, which ML.ENERGY shows can
-overestimate energy by up to 4.1$\times$~\cite{chung2025mlenergy}. Our own audit
-(Table~\ref{tab:tdp}) shows that the error is card-specific: rated power is close for the A6000,
-which runs at its cap, but overstates the L40S by up to \TdpLFourZerosOverstateMax$\times$.
-
-
+\subsection{Limitations and Open Problems}
+\paragraph{Measurement boundary.} NVML measures only the GPU board, excluding host CPU, memory, networking, power supplies, and cooling, which add substantial overhead in production~\cite{elsworth2025google}.
+\paragraph{Hardware and workload scope.} Our measurements cover GDDR6 workstation and server GPUs (A6000, L40, L40S); extending this controlled grid to HBM-class data-center GPUs (such as H100 or Blackwell) and multi-node serving is future work. Our main grid fixes one prompt and output length to keep factors clean, while extensions E7--E13 show the direction and rough size of real-world shifts (including how host bottlenecks in engines like llama.cpp can erode batching gains on small models).
+\paragraph{Published figures.} Several published baselines rely on rated power rather than direct measurement (Table~\ref{tab:q2}), making direct hardware-to-hardware comparisons approximate until standard, measured benchmarks are universally adopted.
 
 \section{Conclusion}
-This paper separated the three main levers on LLM inference energy on commodity GPUs. Batching
-dominates (median \BatchOneToSixtyFourMedian$\times$ from batch 1 to 64), precision follows
-(median \PrecisionAllMedian$\times$, and more at small batch), and GPU generation at fixed
-precision contributes least (median \GpuAllMedian$\times$). The levers multiply closely
-($R^2=\MainEffectsRTwo$ for a log-linear model), and their interactions follow from where the
-bytes are read: weights at small batch, KV caches at large batch. Published accelerator figures
-are within an order of magnitude of a batched INT4 GPU once boundary, batch and model size are
-lined up. Code, raw per-run records, traces and the analysis are in the repository, and every
-number in this paper is generated from them.
-% --- END sections/discussion ---
+This paper separated the three main choices behind LLM inference energy on commodity GPUs. Batching dominates by an order of magnitude, lower precision comes second (especially at small batch or under tight latency limits), and GPU generation at fixed precision contributes least (Tables~\ref{tab:factors} and~\ref{tab:shapley}). The three effects nearly multiply, and their interactions follow directly from whether weights or KV caches dominate memory traffic. Once model size, batch size, and measurement boundary are lined up, published custom-accelerator numbers fall within an order of magnitude of a batched, low-precision GPU. All code, configs, logs, and analysis scripts are released in our repository.
 
 \section{Contribution Statement}
 \label{sec:contributions}
@@ -2432,126 +1643,79 @@ number in this paper is generated from them.
 \section{Statement of AI Tool Use}
 \label{sec:ai_use}
 
-Claude (Anthropic) was used under the authors' direction to assist with implementing the Rust harness, Slurm worker scripts, Python analysis/plotting scripts, and drafting/editing prose for this paper and README. Every script and figure was verified against raw NVML/Zeus logs, unit tests (\texttt{pytest} and \texttt{cargo test}), and the 5\% counter-vs-trace agreement gate. AI tools never generated, fabricated, or edited measured experimental data; every reported number is computed deterministically from \texttt{results/raw/} by \texttt{python -m jpt.paper}.
+Claude (Anthropic) was used under the authors' direction to assist with implementing the Rust harness, Slurm worker scripts, Python analysis/plotting scripts, and drafting/editing prose for this paper and README. Every script and figure was verified against raw NVML/Zeus logs, unit tests (\texttt{pytest} and \texttt{cargo test}), and the counter-vs-trace agreement gate. AI tools never generated, fabricated, or edited measured experimental data; every reported number is computed deterministically from \texttt{results/raw/} by \texttt{python -m jpt.paper}.
 
 \bibliographystyle{IEEEtranN}
 \bibliography{refs}
 
-% --- BEGIN sections/appendix ---
-% Appendix figures. Main-grid and extension figures come from jpt.analyze / jpt.extensions; the app_* figures from
-% jpt.appendix (results/analysis/figures). Every figure is optional (\IfFileExists), so the paper builds on partial data.
 \clearpage
+\onecolumn
 \appendix
-\section{Additional figures}
-\label{sec:appendix}
-These figures support the main text. They are generated from the same result files as the tables and have no numbers
-typed by hand.
+\renewcommand{\topfraction}{0.95}
+\renewcommand{\bottomfraction}{0.95}
+\renewcommand{\textfraction}{0.05}
+\renewcommand{\floatpagefraction}{0.85}
+\setcounter{topnumber}{5}
+\setcounter{bottomnumber}{5}
+\setcounter{totalnumber}{6}
+\setlength{\floatsep}{8pt plus 2pt minus 2pt}
+\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
 
-\paragraph{Where the batch gain comes from.} \Jt{} is board power divided by token throughput.
-Figure~\ref{fig:apppower} shows the two factors separately for the main grid: on the RTX A6000 the board stays at its
-power limit at every batch, so the whole gain comes from throughput, while on the Ada cards power changes with batch
-(mostly rising toward batch~64), so part of the gain is offset by higher power.
-\begin{figure*}[t]\centering
+\section{Additional Figures}
+\label{sec:appendix}
+These supporting figures come from the same raw logs as the tables above.
+
+\begin{figure}[!htbp]\centering
 \includegraphics[width=0.49\textwidth]{figures/power_vs_batch.png}\hfill
 \includegraphics[width=0.49\textwidth]{figures/throughput_vs_batch.png}
-\caption{Main grid, decode phase: mean board power (left) and output tokens per second (right) vs.\ batch, mean over
-three repetitions (error bars: standard deviation).}
-\label{fig:apppower}
-\end{figure*}
-
-\paragraph{Prefill and output length.} Figure~\ref{fig:appworkload} completes the workload sweeps of
-Sec.~\ref{sec:extmethod}: prefill energy per prompt token vs.\ prompt length (E7) and decode energy per output token
-vs.\ output length (E8).
-\begin{figure*}[t]\centering
-\includegraphics[width=0.49\textwidth]{figures/e7_context_prefill.png}\hfill
-\includegraphics[width=0.49\textwidth]{figures/e8_output.png}
-\caption{Left: E7, J per prompt token in prefill-only runs vs.\ prompt length. Right: E8, J per output token vs.\
-output length with a 1{,}024-token prompt (BF16). A line stops where the sequence exceeds the model's context or the
-batch no longer fits the KV cache.}
-\label{fig:appworkload}
-\end{figure*}
-
-\paragraph{Latency targets.} Figure~\ref{fig:appslo} is the frontier behind Table~\ref{tab:slo}: for every p90
-time-per-output-token target, the lowest \Jt{} any batch of the main grid achieves while meeting it.
-\begin{figure*}[t]\centering
-\includegraphics[width=\textwidth]{figures/slo_frontier.png}
-\caption{Lowest \Jt{} that meets a p90 time-per-output-token target (closed loop, main grid), per GPU, precision and
-model. A step is the target at which a larger batch becomes admissible; a line starts at the tightest target any
-batch meets.}
-\label{fig:appslo}
-\end{figure*}
-
-\paragraph{Measurement validity.} A run is valid only if the integrated 100\,ms trace and the NVML energy counter agree
-within 5\% (Sec.~\ref{sec:method}). Figure~\ref{fig:appagree} shows the disagreement for every main-grid run.
-\begin{figure}[t]\centering
-\includegraphics[width=\linewidth]{figures/trace_vs_counter.png}
-\caption{Disagreement between the integrated 100\,ms power trace and the NVML energy counter over each run's measured
-window, main grid, per GPU. Dashed: the 5\% validity limit.}
-\label{fig:appagree}
+\caption{Main grid decode phase: mean board power (left) and output tokens/s (right) vs.\ batch (mean $\pm$ s.d.\ over three repetitions). The A6000 stays pinned at its power cap so all of its gain comes from throughput, while the Ada cards draw more power at larger batches.}\label{fig:apppower}
 \end{figure}
 
-\paragraph{Repetitions and boards.} Figure~\ref{fig:appvariation} shows how much a cell varies between its three
-repetitions and between physical boards of the same type (the per-job board fingerprint of Sec.~\ref{sec:method}).
-Both are to be compared with the factor ratios of Sec.~\ref{sec:q1}.
-\begin{figure*}[t]\centering
-\includegraphics[width=\textwidth]{figures/app_variation.png}
-\caption{(a) Coefficient of variation of \Jt{} over the three repetitions of each main-grid cell (filled: decode,
-hollow: prefill; bar: median). (b) Energy of a fixed $4096^3$ BF16 matmul and (c) idle power, one point per job
-fingerprint, grouped by physical board (UUID); the label gives the number of boards and the coefficient of variation
-of the board means.}
-\label{fig:appvariation}
-\end{figure*}
+\begin{figure}[!htbp]\centering
+\includegraphics[width=0.49\textwidth]{figures/e7_context_prefill.png}\hfill
+\includegraphics[width=0.49\textwidth]{figures/e8_output.png}
+\caption{Left: E7 prefill energy per prompt token vs.\ prompt length. Right: E8 decode \Jt{} vs.\ output length (BF16). Lines end where context or KV memory limits are hit.}\label{fig:appworkload}
+\end{figure}
 
-\paragraph{Shapley split of every path.} Sec.~\ref{sec:q1} reports the split of the largest reduction.
-Figure~\ref{fig:appshapley} gives it for every target that changes all three factors from the A6000 BF16 batch-1
-baseline.
-\begin{figure*}[t]\centering
-\includegraphics[width=\textwidth]{figures/app_shapley.png}
-\caption{Shapley decomposition of $\log_{10}$ of the \Jt{} reduction from A6000 BF16 batch~1 to each target
-(GPU, precision, batch), split among batch, precision and GPU; the label is the total reduction. Sorted by total.}
-\label{fig:appshapley}
-\end{figure*}
+\begin{figure}[!htbp]\centering
+\includegraphics[width=0.98\textwidth]{figures/slo_frontier.png}
+\caption{Latency frontier (underlying Table~\ref{tab:slo}): lowest \Jt{} meeting a p90 TPOT target (closed loop, main grid) per GPU, precision, and model.}\label{fig:appslo}
+\end{figure}
 
-\paragraph{Prefill inside decode.} Each decode request first processes its 1{,}024-token prompt.
-Figure~\ref{fig:appsplit} shows the share of the energy per output token that this prefill accounts for
-(the split of Sec.~\ref{sec:method}).
-\begin{figure*}[t]\centering
-\includegraphics[width=\textwidth]{figures/app_decode_split.png}
-\caption{Share of decode-phase \Jt{} spent on the prompt's prefill (prefill J per request from the prefill-only runs
-at the same batch), vs.\ batch, per GPU; color = precision, line = model.}
-\label{fig:appsplit}
-\end{figure*}
+\begin{figure}[!htbp]\centering
+\includegraphics[width=0.98\textwidth]{figures/app_variation.png}
+\caption{Repetitions and board variation: (a) repetition CV of \Jt{} per main-grid cell; (b) fixed matmul energy and (c) idle power grouped by physical GPU UUID.}\label{fig:appvariation}
+\end{figure}
 
-\paragraph{Accuracy against energy.} Figure~\ref{fig:appacc} places the accuracy change of each quantized model
-(Sec.~\ref{sec:acc}) against its decode \Jt{} at batch~64 on the GPU the accuracy was measured on.
-\begin{figure*}[t]\centering
-\includegraphics[width=\textwidth]{figures/app_accuracy_energy.png}
-\caption{Accuracy change vs.\ the model's BF16 run (points; error bars: lm-eval standard error) against decode
-\Jt{} at batch~64 on the same GPU. Color = precision, marker = GPU, filled = Llama-3-8B, hollow = Granite-3.3-8B.
-FP8 is shown on both kinds of card because the numerics differ (W8A8 on Ada, weight-only on the A6000).}
-\label{fig:appacc}
-\end{figure*}
+\begin{figure}[!htbp]\centering
+\includegraphics[width=0.92\textwidth]{figures/app_shapley.png}
+\caption{Full Shapley split of $\log_{10}$ \Jt{} reduction from A6000 BF16 batch~1 to every target that changes all three choices, sorted by total reduction.}\label{fig:appshapley}
+\end{figure}
 
-\paragraph{KV-cache capacity.} Figure~\ref{fig:appcap} gives the largest batch of 2{,}048-token sequences whose KV
-cache fits on each card, as reported by vLLM. It explains which cells stop below batch~64 and the batch limit of the
-24\,GB memory budget (E6).
-\begin{figure*}[t]\centering
-\includegraphics[width=\textwidth]{figures/app_capacity.png}
-\caption{Largest batch whose KV cache fits (vLLM's reported capacity for 2{,}048-token sequences), per GPU, model
-and precision; \texttt{int4-kv16} = INT4 weights with a 16-bit KV cache (E5), \texttt{bf16-mem24} = BF16 with a
-24\,GB memory budget (E6). Dotted: the largest batch in the grid.}
-\label{fig:appcap}
-\end{figure*}
+\begin{figure}[!htbp]\centering
+\includegraphics[width=0.98\textwidth]{figures/app_decode_split.png}
+\caption{Share of decode-phase \Jt{} spent on prompt prefill vs.\ batch, per GPU, precision, and model.}\label{fig:appsplit}
+\end{figure}
 
-\paragraph{Sensor characterization (E0).} Figure~\ref{fig:appsensor} is the sensor test behind Table~\ref{tab:sensor}:
-how fast the power reading follows a load step, and how the energy counter behaves when it is read often.
-\begin{figure*}[t]\centering
-\includegraphics[width=0.85\textwidth]{figures/app_sensor.png}
-\caption{(a) NVML power during a load step (matmul load from $t=0$ for about 6\,s), scaled so 0 = idle and 1 = load;
-dotted: 10\% and 90\%. (b) Board power implied by the energy counter when it is read every 1\,ms to 1\,s, relative to
-reading it only at the window edges (same load, counter-polling test).}
-\label{fig:appsensor}
-\end{figure*}
-\clearpage
-% --- END sections/appendix ---
+\begin{figure}[!htbp]\centering
+\includegraphics[width=0.98\textwidth]{figures/app_accuracy_energy.png}
+\caption{Accuracy change vs.\ BF16 against batch-64 decode \Jt{} on the same GPU (Table~\ref{tab:acc}).}\label{fig:appacc}
+\end{figure}
+
+\begin{figure}[!htbp]\centering
+\includegraphics[width=0.98\textwidth]{figures/app_capacity.png}
+\caption{Largest batch fitting in KV memory per GPU, model, and precision (\texttt{int4-kv16} = E5; \texttt{bf16-mem24} = E6).}\label{fig:appcap}
+\end{figure}
+
+\begin{figure}[!htbp]\centering
+\begin{minipage}[t]{0.36\textwidth}\centering
+\includegraphics[width=\linewidth]{figures/trace_vs_counter.png}
+\caption{Counter-vs-trace disagreement over each main-grid run, per GPU (dashed: 5\% limit).}\label{fig:appagree}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.61\textwidth}\centering
+\includegraphics[width=\linewidth]{figures/app_sensor.png}
+\caption{Sensor tests (E0): (a) NVML power step response; (b) energy-counter reading vs.\ polling interval relative to window-edge reads.}\label{fig:appsensor}
+\end{minipage}
+\end{figure}
 \end{document}
