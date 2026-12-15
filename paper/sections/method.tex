@@ -29,9 +29,9 @@ field where the driver has it) every 100\,ms, which gives an independent integra
 running batch equals $B$, with no queueing or preemption. The KV-cache capacity and the
 kernels vLLM selected are parsed from its startup log.
 
-\IfFileExists{../docs/figures/fig_methodology_hld.pdf}{%
+\IfFileExists{../docs/figures/fig_methodology_hld.png}{%
 \begin{figure*}[t]\centering
-\includegraphics[width=0.92\textwidth]{../docs/figures/fig_methodology_hld.pdf}
+\includegraphics[width=0.92\textwidth]{../docs/figures/fig_methodology_hld.png}
 \caption{Measurement architecture. One Slurm job holds the vLLM server and the Rust
 measurement process; the energy path (dashed) reads the board's sensor out-of-band through
 NVML, so measuring adds no work to the GPU.}\label{fig:hld}\end{figure*}}{}
