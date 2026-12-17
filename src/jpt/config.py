@@ -6,8 +6,6 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 
-import yaml
-
 ROOT = Path(__file__).resolve().parents[2]
 RESULTS = ROOT / "results"
 
@@ -23,6 +21,8 @@ def _deep_merge(base: dict, over: dict) -> dict:
 
 
 def load_config(path: str | Path) -> dict:
+    import yaml
+
     path = Path(path)
     if not path.is_absolute() and not path.exists():
         path = ROOT / path
