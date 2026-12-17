@@ -58,11 +58,21 @@ def cmd_normalize(path: Path):
 
 
 PREC_BITS = {"bf16": (16, 16), "fp8": (8, 16), "int4": (4, 8), "int4-kv16": (4, 16)}
+MODEL_PARAMS_B = {
+    "qwen2.5-0.5b": 0.49,
+    "qwen2.5-1.5b": 1.54,
+    "qwen2.5-3b": 3.09,
+    "llama-3-8b": 8.03,
+    "granite-3.3-8b": 8.17,
+    "qwen3-30b-a3b": 3.30,
+}
 
 
 def closest_cell(pub: dict, ours: pd.DataFrame) -> tuple[pd.Series | None, list[str]]:
-    """Closest of our decode cells on ONE GPU: same model if possible, then closest weight bits
-    (KV bits break ties between INT4 variants), then nearest batch on a log scale."""
+    """Closest of our decode cells on ONE GPU: exact model match first, otherwise closest
+    parameter-size class (e.g., 3B published -> Qwen2.5-3B from E12 when available), then
+    closest weight bits (KV bits break ties between INT4 variants), then nearest batch on a
+    log scale."""
     if ours.empty:
         return None, ["no measured runs"]
     d = ours[ours.precision.isin(PREC_BITS)].copy()
@@ -70,10 +80,22 @@ def closest_cell(pub: dict, ours: pd.DataFrame) -> tuple[pd.Series | None, list[
         return None, ["no comparable precision"]
     d["wbits"] = d.precision.map(lambda p: PREC_BITS[p][0])
     d["kvbits"] = d.precision.map(lambda p: PREC_BITS[p][1])
+    if "params_b" not in d:
+        d["params_b"] = d.model.map(MODEL_PARAMS_B)
     wb, kv, b = _num(pub.get("weight_bits")), _num(pub.get("kv_bits")), _num(pub.get("batch"))
+    pub_params = _num(pub.get("params_b"))
     pmodel = str(pub.get("model") or "").lower()
-    d["same_model"] = d.model.map(lambda m: m in pmodel)
-    d["score"] = (~d.same_model) * 100.0
+    # Avoid matching e.g. "granite-8b" substring inside a 3B row that merely notes "Granite-8B-Code-Base structure".
+    d["same_model"] = d.model.map(lambda m: m in pmodel and (
+        pub_params is None or pd.isna(MODEL_PARAMS_B.get(m)) or abs(math.log2(MODEL_PARAMS_B[m] / pub_params)) < 0.35
+    ))
+    if pub_params and d["params_b"].notna().any():
+        size_pen = d["params_b"].map(
+            lambda p: abs(math.log2(p / pub_params)) * 50.0 if pd.notna(p) and p > 0 else 100.0
+        )
+        d["score"] = np.where(d["same_model"], 0.0, 20.0 + size_pen)
+    else:
+        d["score"] = (~d.same_model) * 100.0
     if wb:
         d["score"] += (np.log2(d.wbits) - math.log2(wb)).abs() * 10
     if kv:
@@ -105,25 +127,52 @@ def closest_cell(pub: dict, ours: pd.DataFrame) -> tuple[pd.Series | None, list[
     return best, diffs
 
 
-def cmd_compare(path: Path, results: Path, include_unverified: bool):
+def _load_candidate_cells(a: Path, include_ext_models: bool = True) -> pd.DataFrame:
+    """Load main-grid decode cells and (optionally) E12 dense model-size cells (e.g. 3B)."""
+    ours = pd.read_csv(a / "summary.csv") if (a / "summary.csv").exists() else pd.DataFrame()
+    split = pd.read_csv(a / "decode_split.csv") if (a / "decode_split.csv").exists() else pd.DataFrame()
+    if not ours.empty:
+        ours = ours[ours.phase == "decode"].copy()
+        ours["params_b"] = ours.model.map(MODEL_PARAMS_B)
+        if not split.empty:  # decode-only J/token, for published figures that are decode-only (TPOT-based)
+            ours = ours.merge(split[["gpu", "model", "precision", "batch", "decode_only_j_per_output_token"]],
+                              on=["gpu", "model", "precision", "batch"], how="left")
+    e12_path = a / "ext" / "e12_modelsize.csv"
+    if include_ext_models and e12_path.exists():
+        e12 = pd.read_csv(e12_path)
+        if not e12.empty:
+            e12 = e12[e12.get("source", "e12") == "e12"].copy() if "source" in e12 else e12.copy()
+            if "dense" in e12:
+                e12 = e12[e12.dense.astype(bool)]
+            if not e12.empty:
+                e12_cells = pd.DataFrame({
+                    "gpu": e12["gpu"],
+                    "model": e12["model"],
+                    "precision": e12["precision"],
+                    "phase": "decode",
+                    "batch": e12["batch"],
+                    "j_per_output_token_mean": e12["j_per_output_token"],
+                    "params_b": e12["params_active_b"] if "params_active_b" in e12 else e12["model"].map(MODEL_PARAMS_B),
+                    "decode_only_j_per_output_token": np.nan,
+                })
+                ours = pd.concat([ours, e12_cells], ignore_index=True) if not ours.empty else e12_cells
+    return ours
+
+
+def cmd_compare(path: Path, results: Path, include_unverified: bool, include_ext_models: bool = True):
     pub = pd.read_csv(path, dtype=str)
     if not include_unverified:
         pub = pub[pub.status.str.strip().str.lower() == "verified"]
     a = results / "analysis"
-    ours = pd.read_csv(a / "summary.csv") if (a / "summary.csv").exists() else pd.DataFrame()
-    split = pd.read_csv(a / "decode_split.csv") if (a / "decode_split.csv").exists() else pd.DataFrame()
-    if not ours.empty:
-        ours = ours[ours.phase == "decode"]
-        if not split.empty:  # decode-only J/token, for published figures that are decode-only (TPOT-based)
-            ours = ours.merge(split[["gpu", "model", "precision", "batch", "decode_only_j_per_output_token"]],
-                              on=["gpu", "model", "precision", "batch"], how="left")
+    ours = _load_candidate_cells(a, include_ext_models=include_ext_models)
     rows = []
     for _, r in pub.iterrows():
         r = r.to_dict()
         j = _num(r.get("j_per_token"))
+        pub_p = _num(r.get("params_b"))
         base = {"id": r["id"], "system": r["system"], "ref": r["ref"], "published_model": r.get("model"),
-                "phase": r.get("phase"), "boundary": r["boundary"], "batch": _num(r.get("batch")), "published_j_per_token": j,
-                "status": r.get("status")}
+                "published_params_b": pub_p, "phase": r.get("phase"), "boundary": r["boundary"],
+                "batch": _num(r.get("batch")), "published_j_per_token": j, "status": r.get("status")}
         if j is None or ours.empty:
             rows.append({**base, "our_gpu": None, "differences_not_corrected": "context only (not convertible to J/token)" if j is None else "no runs"})
             continue
@@ -133,7 +182,10 @@ def cmd_compare(path: Path, results: Path, include_unverified: bool):
                 continue
             use_decode_only = str(r.get("phase")) == "decode" and pd.notna(best.get("decode_only_j_per_output_token"))
             our_j = best.decode_only_j_per_output_token if use_decode_only else best.j_per_output_token_mean
-            rows.append({**base, "our_gpu": gpu, "our_cell": f"{best.model}/{best.precision}/b{best.batch}",
+            our_p = _num(best.get("params_b"))
+            rows.append({**base, "our_gpu": gpu, "our_cell": f"{best.model}/{best.precision}/b{int(best.batch)}",
+                         "our_params_b": our_p,
+                         "model_size_ratio": (our_p / pub_p) if (our_p and pub_p) else None,
                          "our_metric": "decode-only" if use_decode_only else "end-to-end",
                          "our_j_per_token": our_j, "ratio_ours_over_published": our_j / j,
                          "log10_ratio": math.log10(our_j / j), "differences_not_corrected": "; ".join(diffs)})
@@ -156,11 +208,12 @@ def main(argv=None):
     ap.add_argument("--csv", default=str(CSV))
     ap.add_argument("--results", default=str(RESULTS))
     ap.add_argument("--all", action="store_true", help="include rows not yet verified")
+    ap.add_argument("--grid-only", action="store_true", help="match only against main-grid 8B cells (exclude E12 3B models)")
     a = ap.parse_args(argv)
     if a.cmd == "normalize":
         cmd_normalize(Path(a.csv))
     else:
-        cmd_compare(Path(a.csv), Path(a.results), a.all)
+        cmd_compare(Path(a.csv), Path(a.results), a.all, include_ext_models=not a.grid_only)
 
 
 if __name__ == "__main__":
