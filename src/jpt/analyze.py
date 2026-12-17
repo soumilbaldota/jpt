@@ -369,7 +369,7 @@ def _style(ax):
     ax.set_axisbelow(True)
 
 
-def plot_vs_batch(summary: pd.DataFrame, metric: str, ylabel: str, path: Path, logy=True):
+def plot_vs_batch(summary: pd.DataFrame, metric: str, ylabel: str, path: Path, logy=True, annotate_regimes: bool = False):
     import matplotlib
 
     matplotlib.use("Agg")
@@ -403,7 +403,28 @@ def plot_vs_batch(summary: pd.DataFrame, metric: str, ylabel: str, path: Path, l
                     ax.annotate(prec, (x, y), xytext=(5, 0), textcoords="offset points",
                                 fontsize=7, color=INK2, va="center")
                     placed.append(ly)
+            if annotate_regimes and logy:
+                # Visual regime shading: memory-bandwidth-bound power-law decay vs.
+                # flattening as arithmetic intensity approaches the compute ridge point.
+                ax.axvspan(0.85, 16, color="#e8f0f8", alpha=0.35, zorder=0)
+                ax.axvspan(16, 85, color="#fdeddc", alpha=0.45, zorder=0)
+                ax.axvline(16, color="#8a8a85", ls="--", lw=0.9, alpha=0.65, zorder=1)
+                bf16_b1 = d[(d.model == m) & (d.gpu == g) & (d.precision == "bf16") & (d.batch == 1)]
+                if not bf16_b1.empty:
+                    y0 = float(bf16_b1[f"{metric}_mean"].iloc[0]) * 1.25
+                    rx = [1, 4, 16, 28, 64]
+                    ry = [y0 / x for x in rx]
+                    ax.plot(rx, ry, color="#7a7a75", ls=":", lw=1.0, alpha=0.75, zorder=2)
+                    if i == 0 and j == 0:
+                        ax.text(2.2, y0 / 2.2 * 1.12, r"$\propto 1/B$", fontsize=7, color="#555550",
+                                rotation=-32, ha="left", va="bottom")
+                if i == 0:
+                    ax.text(1.08, 0.14, "Memory-bound\n(steep decay)", fontsize=6.6, color="#2b4c7e",
+                            ha="left", va="bottom", linespacing=1.15)
+                    ax.text(78, 7.2, "Approaching ridge /\ncompute-bound", fontsize=6.6, color="#8c4a16",
+                            ha="right", va="top", linespacing=1.15)
             ax.set_xscale("log", base=2)
+            ax.set_xlim(0.85, 85)
             xs = sorted(d.batch.unique())
             ax.set_xticks(xs, [str(x) for x in xs])
             ax.minorticks_off()
@@ -599,7 +620,7 @@ def main(argv=None):
     checks = runs[check_cols]
     checks.to_csv(out / "checks.csv", index=False)
 
-    plot_vs_batch(summ, a.metric, "J per output token", out / "figures" / "j_per_token_vs_batch.png")
+    plot_vs_batch(summ, a.metric, "J per output token", out / "figures" / "j_per_token_vs_batch.png", annotate_regimes=True)
     plot_vs_batch(summ, "mean_power_w", "mean GPU power (W)", out / "figures" / "power_vs_batch.png", logy=False)
     plot_vs_batch(summ, "output_tok_per_s", "output tokens / s", out / "figures" / "throughput_vs_batch.png")
     plot_tradeoff(summ, out / "figures" / "energy_latency_tradeoff.png")
