@@ -48,6 +48,11 @@ impl RequestRecord {
             _ => None,
         }
     }
+    /// True when every generated token arrived in its own SSE chunk (required for exact
+    /// timestamp-based open-loop window accounting in `tokens_in_window`).
+    pub fn token_times_exact(&self) -> bool {
+        self.token_times.len() as u64 == self.output_tokens
+    }
 }
 
 // ------------------------------------------------------------------ prompts
@@ -387,90 +392,113 @@ pub struct OpenResult {
 /// window is [t_arrivals + warmup_s, + window_s]. Arrivals continue after the window until
 /// every request that arrived before its end has finished, so all tokens emitted inside the
 /// window are counted; requests still running then are dropped (vLLM aborts them).
+/// Metrics scraping runs concurrently so slow `/metrics` responses never perturb arrivals
+/// or delay window edges.
 pub async fn run_open<B: Backend>(backend: &B, pool: &PromptPool, p: &OpenParams,
                                   hooks: &mut dyn WindowHooks) -> Result<OpenResult> {
     anyhow::ensure!(p.rate_rps > 0.0, "open loop needs a positive rate");
-    let mut rng = SplitMix64(p.seed);
-    let mut gap = move || -rng.unit().ln() / p.rate_rps;
-    let t_arrivals = now_s();
-    let (t_open, t_close) = (t_arrivals + p.warmup_s, t_arrivals + p.warmup_s + p.window_s);
-    let mut next = t_arrivals + gap();
-    let (mut t_start, mut t_end) = (f64::NAN, f64::NAN);
-    let mut records: Vec<RequestRecord> = vec![];
-    let mut samples = vec![];
-    let mut next_scrape = t_arrivals;
-    let mut inflight = FuturesUnordered::new();
-    let mut seq = 0u32;
-    // requests started before the window closed (seq < this) must finish before we stop
-    let mut n_before_end: Option<u32> = None;
-    let mut done_before_end = 0u32;
-    let mut failed: Option<String> = None;
-    let mut drain_timeout = false;
-    let start_req = |seq: u32, prompt: Vec<u32>| async move {
-        let mut rec = RequestRecord { worker: 0, seq, t_send: now_s(), ..Default::default() };
-        backend.request(&mut rec, &prompt, p.max_tokens).await;
-        rec
+    let samples: RefCell<Vec<(f64, BTreeMap<String, f64>)>> = RefCell::new(vec![]);
+    let done = tokio::sync::Notify::new();
+
+    let driver = async {
+        let mut rng = SplitMix64(p.seed);
+        let mut gap = move || -rng.unit().ln() / p.rate_rps;
+        let t_arrivals = now_s();
+        let (t_open, t_close) = (t_arrivals + p.warmup_s, t_arrivals + p.warmup_s + p.window_s);
+        let mut next = t_arrivals + gap();
+        let (mut t_start, mut t_end) = (f64::NAN, f64::NAN);
+        let mut records: Vec<RequestRecord> = vec![];
+        let mut inflight = FuturesUnordered::new();
+        let mut seq = 0u32;
+        // requests started before the window closed (seq < this) must finish before we stop
+        let mut n_before_end: Option<u32> = None;
+        let mut done_before_end = 0u32;
+        let mut failed: Option<String> = None;
+        let mut drain_timeout = false;
+        let start_req = |seq: u32, prompt: Vec<u32>| async move {
+            let mut rec = RequestRecord { worker: 0, seq, t_send: now_s(), ..Default::default() };
+            backend.request(&mut rec, &prompt, p.max_tokens).await;
+            rec
+        };
+        loop {
+            if failed.is_some() {
+                break;
+            }
+            let now = now_s();
+            if t_start.is_nan() && now >= t_open {
+                t_start = hooks.on_start();
+            }
+            if t_start.is_finite() && t_end.is_nan() && now >= t_close {
+                t_end = hooks.on_end();
+                n_before_end = Some(seq);
+                done_before_end = records.iter().filter(|r| r.seq < seq).count() as u32;
+            }
+            if let Some(n) = n_before_end {
+                if done_before_end >= n {
+                    break;
+                }
+                if now - t_end > p.max_drain_s {
+                    drain_timeout = true;
+                    break;
+                }
+            }
+            while now_s() >= next {
+                inflight.push(start_req(seq, pool.next().to_vec()));
+                seq += 1;
+                next += gap();
+            }
+            let mut wake = next;
+            if t_start.is_nan() {
+                wake = wake.min(t_open);
+            } else if t_end.is_nan() {
+                wake = wake.min(t_close);
+            }
+            let sleep = tokio::time::sleep(Duration::from_secs_f64((wake - now_s()).max(0.0)));
+            tokio::select! {
+                Some(rec) = inflight.next(), if !inflight.is_empty() => {
+                    if let Some(e) = &rec.error {
+                        failed.get_or_insert(e.clone());
+                    }
+                    if n_before_end.is_some_and(|n| rec.seq < n) {
+                        done_before_end += 1;
+                    }
+                    records.push(rec);
+                }
+                _ = sleep => {}
+            }
+        }
+        let aborted = inflight.len();
+        drop(inflight);
+        let t_drained = now_s();
+        done.notify_one();
+        (records, t_arrivals, t_start, t_end, t_drained, aborted, drain_timeout, failed)
     };
-    loop {
-        if failed.is_some() {
-            break;
-        }
-        let now = now_s();
-        if t_start.is_nan() && now >= t_open {
-            t_start = hooks.on_start();
-        }
-        if t_start.is_finite() && t_end.is_nan() && now >= t_close {
-            t_end = hooks.on_end();
-            n_before_end = Some(seq);
-            done_before_end = records.iter().filter(|r| r.seq < seq).count() as u32;
-        }
-        if let Some(n) = n_before_end {
-            if done_before_end >= n {
-                break;
+
+    let scraper = async {
+        loop {
+            let m = tokio::select! {
+                biased;
+                _ = done.notified() => break,
+                m = backend.scrape_metrics() => m,
+            };
+            if let Some(m) = m {
+                samples.borrow_mut().push((now_s(), m));
             }
-            if now - t_end > p.max_drain_s {
-                drain_timeout = true;
-                break;
+            tokio::select! {
+                biased;
+                _ = done.notified() => break,
+                _ = tokio::time::sleep(Duration::from_secs_f64(p.scrape_interval_s)) => {}
             }
         }
-        if now >= next_scrape {
-            if let Some(m) = backend.scrape_metrics().await {
-                samples.push((now_s(), m));
-            }
-            next_scrape = now_s() + p.scrape_interval_s;
-        }
-        while now_s() >= next {
-            inflight.push(start_req(seq, pool.next().to_vec()));
-            seq += 1;
-            next += gap();
-        }
-        let mut wake = next.min(next_scrape);
-        if t_start.is_nan() {
-            wake = wake.min(t_open);
-        } else if t_end.is_nan() {
-            wake = wake.min(t_close);
-        }
-        let sleep = tokio::time::sleep(Duration::from_secs_f64((wake - now_s()).max(0.0)));
-        tokio::select! {
-            Some(rec) = inflight.next(), if !inflight.is_empty() => {
-                if let Some(e) = &rec.error {
-                    failed.get_or_insert(e.clone());
-                }
-                if n_before_end.is_some_and(|n| rec.seq < n) {
-                    done_before_end += 1;
-                }
-                records.push(rec);
-            }
-            _ = sleep => {}
-        }
-    }
-    let aborted = inflight.len();
-    drop(inflight);
+    };
+
+    let ((mut records, t_arrivals, t_start, t_end, t_drained, aborted, drain_timeout, failed), ()) =
+        tokio::join!(driver, scraper);
     if let Some(e) = failed {
         bail!("request failed: {e}");
     }
     records.sort_by_key(|r| r.seq);
-    Ok(OpenResult { records, metric_samples: samples, t_arrivals, t_start, t_end, t_drained: now_s(), aborted,
+    Ok(OpenResult { records, metric_samples: samples.into_inner(), t_arrivals, t_start, t_end, t_drained, aborted,
                     drain_timeout })
 }
 
@@ -593,5 +621,41 @@ mod tests {
         let mut a = SplitMix64(7);
         let mut b = SplitMix64(7);
         assert_eq!(a.unit(), b.unit());
+    }
+
+    /// Slow /metrics scrapes must not stall open-loop arrivals or stretch the measured window.
+    #[test]
+    fn open_loop_slow_scraper_does_not_block_window() {
+        struct SlowScrape(MockBackend);
+        impl Backend for SlowScrape {
+            async fn request(&self, rec: &mut RequestRecord, prompt: &[u32], max_tokens: u32) {
+                self.0.request(rec, prompt, max_tokens).await
+            }
+            async fn scrape_metrics(&self) -> Option<BTreeMap<String, f64>> {
+                tokio::time::sleep(Duration::from_millis(400)).await;
+                self.0.scrape_metrics().await
+            }
+        }
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let be = SlowScrape(MockBackend::new());
+        let pool = PromptPool::random(16, 8, 0);
+        let p = OpenParams { rate_rps: 30.0, max_tokens: 4, warmup_s: 0.1, window_s: 0.35, max_drain_s: 2.0, seed: 11,
+                             scrape_interval_s: 0.05 };
+        let r = rt.block_on(run_open(&be, &pool, &p, &mut NoHooks)).unwrap();
+        assert!(!r.drain_timeout);
+        let dur = r.t_end - r.t_start;
+        assert!((dur - 0.35).abs() < 0.08, "window stretched by slow scraper: {dur}");
+        let in_window = r.records.iter().filter(|x| x.t_send >= r.t_start && x.t_send <= r.t_end).count();
+        assert!(in_window >= 4, "too few arrivals: {in_window}");
+    }
+
+    #[test]
+    fn token_times_exact_detects_coalesced_chunks() {
+        let mut rec = RequestRecord { output_tokens: 4, token_times: vec![1.0, 2.0, 3.0, 4.0], ..Default::default() };
+        assert!(rec.token_times_exact());
+        rec.token_times.pop(); // coalesced: 3 chunks for 4 tokens
+        assert!(!rec.token_times_exact());
+        rec.token_times.extend([4.0, 5.0]); // extra trailing empty chunk: 5 chunks for 4 tokens
+        assert!(!rec.token_times_exact());
     }
 }

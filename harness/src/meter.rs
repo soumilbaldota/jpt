@@ -281,6 +281,7 @@ pub struct Window {
     c0: f64,
     pub counter_j: f64,
     pub zeus_j: f64,
+    pub zeus_s: f64,
 }
 
 pub struct Meter {
@@ -346,20 +347,25 @@ impl Meter {
     }
 
     pub fn begin(&mut self, name: &str) -> Window {
-        let t0 = now_s();
-        let c0 = self.src.counter_j();
+        // Order symmetrically with `end`: Zeus sidecar IPC first, then NVML counter and clock.
+        // Any constant IPC reply latency cancels out of both `t1 - t0` and `c1 - c0`.
         if let Some(z) = self.zeus.as_mut() {
             if let Err(e) = z.begin(name) {
                 self.zeus_error = Some(format!("begin: {e:#}"));
             }
         }
-        Window { name: name.into(), t0, t1: f64::NAN, c0, counter_j: f64::NAN, zeus_j: f64::NAN }
+        let c0 = self.src.counter_j();
+        let t0 = now_s();
+        Window { name: name.into(), t0, t1: f64::NAN, c0, counter_j: f64::NAN, zeus_j: f64::NAN, zeus_s: f64::NAN }
     }
 
     pub fn end(&mut self, w: &mut Window) {
         if let Some(z) = self.zeus.as_mut() {
             match z.end(&w.name) {
-                Ok(j) => w.zeus_j = j,
+                Ok((j, s)) => {
+                    w.zeus_j = j;
+                    w.zeus_s = s;
+                }
                 Err(e) => self.zeus_error = Some(format!("end: {e:#}")),
             }
         }
@@ -379,8 +385,10 @@ impl Meter {
         let trace_inst_j = if pi.iter().any(|x| x.is_finite()) { integrate_power(&t, &pi, w.t0, w.t1) } else { f64::NAN };
         let use_zeus = w.zeus_j.is_finite();
         let primary = if use_zeus { w.zeus_j } else { w.counter_j };
+        let primary_dur = if use_zeus && w.zeus_s.is_finite() && w.zeus_s > 0.0 { w.zeus_s } else { dur };
         json!({
             "duration_s": dur,
+            "zeus_duration_s": w.zeus_s,
             "energy_j": primary,
             "energy_source": if use_zeus { "zeus" } else { "nvml_counter" },
             "zeus_j": w.zeus_j,
@@ -390,7 +398,7 @@ impl Meter {
             "trace_vs_counter": rel_diff(trace_j, w.counter_j),
             "trace_instant_vs_counter": rel_diff(trace_inst_j, w.counter_j),
             "zeus_vs_counter": rel_diff(w.zeus_j, w.counter_j),
-            "mean_power_w": if dur > 0.0 { primary / dur } else { f64::NAN },
+            "mean_power_w": if primary_dur > 0.0 { primary / primary_dur } else { f64::NAN },
             "max_power_w": max(&col(|x| x.power_w)),
             "mean_sm_clock_mhz": mean(&col(|x| x.sm_clock_mhz)),
             "mean_mem_clock_mhz": mean(&col(|x| x.mem_clock_mhz)),
@@ -424,5 +432,29 @@ impl Meter {
 impl Drop for Meter {
     fn drop(&mut self) {
         self.close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    #[test]
+    fn summarize_uses_zeus_duration_for_mean_power() {
+        let src = Arc::new(MockSource::new(Arc::new(AtomicUsize::new(0))));
+        let meter = Meter::new(src, 0.1, None);
+        let w = Window { name: "run".into(), t0: 1.0, t1: 11.2, c0: 0.0, counter_j: 204.0,
+                         zeus_j: 200.0, zeus_s: 10.0 };
+        let s = meter.summarize(&w);
+        assert!((s["duration_s"].as_f64().unwrap() - 10.2).abs() < 1e-9);
+        assert!((s["zeus_duration_s"].as_f64().unwrap() - 10.0).abs() < 1e-9);
+        assert!((s["mean_power_w"].as_f64().unwrap() - 20.0).abs() < 1e-9);
+
+        let w_nvml = Window { name: "run".into(), t0: 1.0, t1: 11.0, c0: 0.0, counter_j: 250.0,
+                              zeus_j: f64::NAN, zeus_s: f64::NAN };
+        let s_nvml = meter.summarize(&w_nvml);
+        assert_eq!(s_nvml["energy_source"].as_str(), Some("nvml_counter"));
+        assert!((s_nvml["mean_power_w"].as_f64().unwrap() - 25.0).abs() < 1e-9);
     }
 }

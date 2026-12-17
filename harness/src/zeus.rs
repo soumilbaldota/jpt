@@ -57,10 +57,12 @@ impl Zeus {
         self.call(json!({"cmd": "begin", "name": name})).map(|_| ())
     }
 
-    /// GPU energy (J) of the window, summed over the metered GPU(s).
-    pub fn end(&mut self, name: &str) -> Result<f64> {
+    /// GPU energy (J) and window duration (s) reported by Zeus, summed over the metered GPU(s).
+    pub fn end(&mut self, name: &str) -> Result<(f64, f64)> {
         let r = self.call(json!({"cmd": "end", "name": name}))?;
-        r["gpu_energy_j"].as_f64().context("no gpu_energy_j")
+        let j = r["gpu_energy_j"].as_f64().context("no gpu_energy_j")?;
+        let s = r["time_s"].as_f64().unwrap_or(f64::NAN);
+        Ok((j, s))
     }
 
     pub fn close(&mut self) {

@@ -224,6 +224,11 @@ pub async fn run_open_one<B: Backend>(spec: &RunSpec, cfg: &Config, backend: &B,
     let recs = &lr.records;
     let (out_tok, in_tok) = tokens_in_window(recs, ts, te);
     let win: Vec<&RequestRecord> = recs.iter().filter(|r| r.t_send >= ts && r.t_send <= te).collect();
+    let overlapping: Vec<&RequestRecord> = recs.iter()
+        .filter(|r| r.t_send <= te && r.t_last.map_or(true, |t| t >= ts))
+        .collect();
+    let chunk_token_mismatches = overlapping.iter().filter(|r| !r.token_times_exact()).count();
+    let token_times_exact = chunk_token_mismatches == 0;
     let dur = f(&energy, "duration_s");
     let e = f(&energy, "energy_j");
     let p_idle = f(&idle, "mean_power_w");
@@ -242,7 +247,9 @@ pub async fn run_open_one<B: Backend>(spec: &RunSpec, cfg: &Config, backend: &B,
         "arrived_rps": win.len() as f64 / dur,
         "input_tokens": in_tok,
         "output_tokens": out_tok,
-        "all_requests_ok": win.iter().all(|r| r.ok) && !lr.drain_timeout,
+        "token_times_exact": token_times_exact,
+        "chunk_token_mismatches": chunk_token_mismatches,
+        "all_requests_ok": win.iter().all(|r| r.ok) && !lr.drain_timeout && token_times_exact,
         "idle_power_w": p_idle,
         "idle_trace_vs_counter": f(&idle, "trace_vs_counter"),
         "energy_idle_sub_j": e_active,
