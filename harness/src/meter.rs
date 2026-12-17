@@ -273,6 +273,41 @@ impl PowerSource for MockSource {
 
 // ------------------------------------------------------------------ meter
 
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct SettleResult {
+    pub waited_s: f64,
+    pub settled: bool,
+    pub start_power_w: f64,
+    pub end_power_w: f64,
+    pub end_temp_c: f64,
+}
+
+/// True when `samples` span at least 80% of `window_s` (at least 3 finite samples) ending at
+/// `now`, and peak-to-peak board power stayed within `band_w`.
+pub fn power_settled(samples: &[Sample], now: f64, window_s: f64, band_w: f64) -> bool {
+    if window_s <= 0.0 || band_w < 0.0 {
+        return true;
+    }
+    let cutoff = now - window_s;
+    let win: Vec<(f64, f64)> = samples.iter()
+        .filter(|s| s.t >= cutoff && s.power_w.is_finite())
+        .map(|s| (s.t, s.power_w))
+        .collect();
+    if win.len() < 3 {
+        return false;
+    }
+    let span = win.last().unwrap().0 - win.first().unwrap().0;
+    if span < 0.8 * window_s {
+        return false;
+    }
+    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+    for &(_, p) in &win {
+        lo = lo.min(p);
+        hi = hi.max(p);
+    }
+    (hi - lo) <= band_w
+}
+
 #[derive(Debug, Clone)]
 pub struct Window {
     pub name: String,
@@ -281,6 +316,7 @@ pub struct Window {
     c0: f64,
     pub counter_j: f64,
     pub zeus_j: f64,
+    pub zeus_s: f64,
 }
 
 pub struct Meter {
@@ -345,21 +381,57 @@ impl Meter {
         self.samples.lock().unwrap().clear();
     }
 
-    pub fn begin(&mut self, name: &str) -> Window {
+    /// Wait up to `max_wait_s` for GPU board power to stabilize within `band_w` over a trailing
+    /// `window_s`, preventing thermal/fan/P-state carryover from the preceding run into `idle_s`.
+    pub async fn wait_until_settled(&self, window_s: f64, band_w: f64, max_wait_s: f64) -> SettleResult {
+        let latest = || self.samples.lock().unwrap().last().copied();
+        let init = latest().unwrap_or_else(|| self.src.sample());
+        if max_wait_s <= 0.0 || window_s <= 0.0 {
+            return SettleResult { waited_s: 0.0, settled: true, start_power_w: init.power_w,
+                                  end_power_w: init.power_w, end_temp_c: init.temp_c };
+        }
         let t0 = now_s();
-        let c0 = self.src.counter_j();
+        let poll = Duration::from_secs_f64(self.interval_s.clamp(0.02, 0.25));
+        let mut settled = false;
+        loop {
+            let now = now_s();
+            {
+                let s = self.samples.lock().unwrap();
+                if power_settled(&s, now, window_s, band_w) {
+                    settled = true;
+                    break;
+                }
+            }
+            if now - t0 >= max_wait_s {
+                break;
+            }
+            tokio::time::sleep(poll).await;
+        }
+        let end = latest().unwrap_or_else(|| self.src.sample());
+        SettleResult { waited_s: now_s() - t0, settled, start_power_w: init.power_w,
+                       end_power_w: end.power_w, end_temp_c: end.temp_c }
+    }
+
+    pub fn begin(&mut self, name: &str) -> Window {
+        // Order symmetrically with `end`: Zeus sidecar IPC first, then NVML counter and clock.
+        // Any constant IPC reply latency cancels out of both `t1 - t0` and `c1 - c0`.
         if let Some(z) = self.zeus.as_mut() {
             if let Err(e) = z.begin(name) {
                 self.zeus_error = Some(format!("begin: {e:#}"));
             }
         }
-        Window { name: name.into(), t0, t1: f64::NAN, c0, counter_j: f64::NAN, zeus_j: f64::NAN }
+        let c0 = self.src.counter_j();
+        let t0 = now_s();
+        Window { name: name.into(), t0, t1: f64::NAN, c0, counter_j: f64::NAN, zeus_j: f64::NAN, zeus_s: f64::NAN }
     }
 
     pub fn end(&mut self, w: &mut Window) {
         if let Some(z) = self.zeus.as_mut() {
             match z.end(&w.name) {
-                Ok(j) => w.zeus_j = j,
+                Ok((j, s)) => {
+                    w.zeus_j = j;
+                    w.zeus_s = s;
+                }
                 Err(e) => self.zeus_error = Some(format!("end: {e:#}")),
             }
         }
@@ -379,8 +451,10 @@ impl Meter {
         let trace_inst_j = if pi.iter().any(|x| x.is_finite()) { integrate_power(&t, &pi, w.t0, w.t1) } else { f64::NAN };
         let use_zeus = w.zeus_j.is_finite();
         let primary = if use_zeus { w.zeus_j } else { w.counter_j };
+        let primary_dur = if use_zeus && w.zeus_s.is_finite() && w.zeus_s > 0.0 { w.zeus_s } else { dur };
         json!({
             "duration_s": dur,
+            "zeus_duration_s": w.zeus_s,
             "energy_j": primary,
             "energy_source": if use_zeus { "zeus" } else { "nvml_counter" },
             "zeus_j": w.zeus_j,
@@ -390,7 +464,7 @@ impl Meter {
             "trace_vs_counter": rel_diff(trace_j, w.counter_j),
             "trace_instant_vs_counter": rel_diff(trace_inst_j, w.counter_j),
             "zeus_vs_counter": rel_diff(w.zeus_j, w.counter_j),
-            "mean_power_w": if dur > 0.0 { primary / dur } else { f64::NAN },
+            "mean_power_w": if primary_dur > 0.0 { primary / primary_dur } else { f64::NAN },
             "max_power_w": max(&col(|x| x.power_w)),
             "mean_sm_clock_mhz": mean(&col(|x| x.sm_clock_mhz)),
             "mean_mem_clock_mhz": mean(&col(|x| x.mem_clock_mhz)),
@@ -424,5 +498,75 @@ impl Meter {
 impl Drop for Meter {
     fn drop(&mut self) {
         self.close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    #[test]
+    fn summarize_uses_zeus_duration_for_mean_power() {
+        let src = Arc::new(MockSource::new(Arc::new(AtomicUsize::new(0))));
+        let meter = Meter::new(src, 0.1, None);
+        let w = Window { name: "run".into(), t0: 1.0, t1: 11.2, c0: 0.0, counter_j: 204.0,
+                         zeus_j: 200.0, zeus_s: 10.0 };
+        let s = meter.summarize(&w);
+        assert!((s["duration_s"].as_f64().unwrap() - 10.2).abs() < 1e-9);
+        assert!((s["zeus_duration_s"].as_f64().unwrap() - 10.0).abs() < 1e-9);
+        assert!((s["mean_power_w"].as_f64().unwrap() - 20.0).abs() < 1e-9);
+
+        let w_nvml = Window { name: "run".into(), t0: 1.0, t1: 11.0, c0: 0.0, counter_j: 250.0,
+                              zeus_j: f64::NAN, zeus_s: f64::NAN };
+        let s_nvml = meter.summarize(&w_nvml);
+        assert_eq!(s_nvml["energy_source"].as_str(), Some("nvml_counter"));
+        assert!((s_nvml["mean_power_w"].as_f64().unwrap() - 25.0).abs() < 1e-9);
+    }
+
+    fn mk_sample(t: f64, p: f64) -> Sample {
+        Sample { t, power_w: p, power_instant_w: p, energy_mj: f64::NAN, sm_clock_mhz: 1500.0,
+                 mem_clock_mhz: 6000.0, temp_c: 45.0, mem_used_gb: 10.0, util_gpu: 0.0 }
+    }
+
+    #[test]
+    fn power_settled_requires_flat_span() {
+        // Too short a span (< 80% of 5.0 s)
+        let short = vec![mk_sample(0.0, 20.0), mk_sample(1.0, 20.0), mk_sample(2.0, 20.0)];
+        assert!(!power_settled(&short, 2.0, 5.0, 2.0));
+
+        // Still cooling down (peak-to-peak > 2 W)
+        let cooling: Vec<Sample> = (0..=50).map(|i| mk_sample(i as f64 * 0.1, 40.0 - 0.3 * i as f64)).collect();
+        assert!(!power_settled(&cooling, 5.0, 5.0, 2.0));
+
+        // Flat within 2 W over full 5 s window
+        let flat: Vec<Sample> = (0..=50).map(|i| mk_sample(i as f64 * 0.1, 20.0 + (i % 2) as f64 * 0.5)).collect();
+        assert!(power_settled(&flat, 5.0, 5.0, 2.0));
+    }
+
+    #[test]
+    fn wait_until_settled_converges_after_cooling() {
+        struct CoolingSource {
+            t_start: f64,
+        }
+        impl PowerSource for CoolingSource {
+            fn sample(&self) -> Sample {
+                let t = now_s();
+                let el = t - self.t_start;
+                let p = if el < 0.15 { 100.0 - 500.0 * el } else { 20.0 };
+                mk_sample(t, p)
+            }
+            fn counter_j(&self) -> f64 { 0.0 }
+            fn info(&self) -> Value { json!({"name": "COOLING MOCK"}) }
+        }
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let src = Arc::new(CoolingSource { t_start: now_s() });
+        let mut meter = Meter::new(src, 0.01, None);
+        meter.start();
+        let res = rt.block_on(meter.wait_until_settled(0.15, 2.0, 2.0));
+        meter.close();
+        assert!(res.settled, "expected settle, got {res:?}");
+        assert!(res.waited_s >= 0.25 && res.waited_s < 1.5, "waited_s={}", res.waited_s);
+        assert!((res.end_power_w - 20.0).abs() <= 1.0, "end_power_w={}", res.end_power_w);
     }
 }

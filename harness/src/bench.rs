@@ -88,7 +88,8 @@ pub async fn run_one<B: Backend>(spec: &RunSpec, cfg: &Config, backend: &B, mete
     let started_at = chrono::Local::now().to_rfc3339();
     let mut timeline = Map::new();
 
-    // 1) idle power with the model loaded
+    // 1) wait for thermal/P-state settle (if configured), then measure idle power
+    let settle = meter.wait_until_settled(m.idle_settle_window_s, m.idle_settle_band_w, m.idle_settle_max_s).await;
     let mut w_idle = meter.begin("idle");
     tokio::time::sleep(Duration::from_secs_f64(m.idle_s)).await;
     meter.end(&mut w_idle);
@@ -97,13 +98,22 @@ pub async fn run_one<B: Backend>(spec: &RunSpec, cfg: &Config, backend: &B, mete
     // 2) one unmeasured warmup wave at the same concurrency
     let warm_tokens = if spec.phase == "prefill" { 1 } else { m.warmup_output_len.min(spec.output_len) };
     let warm = LoadParams { concurrency: spec.batch as usize, max_tokens: warm_tokens, min_duration_s: 0.0,
-                            min_waves: 1, max_waves: 1, fixed_waves: Some(1), scrape_interval_s: 1.0 };
+                            min_waves: 1, max_waves: 1, fixed_waves: Some(1), scrape_interval_s: 1.0,
+                            stagger_s: 0.0, steady_state: false };
     let wr = run_load(backend, pool, &warm, &mut NoHooks).await?;
+    let warm_durs: Vec<f64> = wr.records.iter().filter_map(|r| r.t_last.map(|t| t - r.t_send)).collect();
+    let warm_req_s = mean(&warm_durs);
+    let stagger_s = if spec.batch > 1 && m.stagger_fraction > 0.0 && warm_req_s.is_finite() {
+        (warm_req_s * m.stagger_fraction).min(m.min_duration_s * 0.25)
+    } else {
+        0.0
+    };
 
     // 3) measured window
     let lp = LoadParams { concurrency: spec.batch as usize, max_tokens: spec.output_len,
                           min_duration_s: m.min_duration_s, min_waves: m.min_waves, max_waves: m.max_waves,
-                          fixed_waves: None, scrape_interval_s: 1.0 };
+                          fixed_waves: None, scrape_interval_s: 1.0, stagger_s,
+                          steady_state: m.steady_state_window };
     let mut hooks = EnergyHooks { meter, w: None };
     let lr = run_load(backend, pool, &lp, &mut hooks).await?;
     let w = hooks.w.take().unwrap();
@@ -117,22 +127,40 @@ pub async fn run_one<B: Backend>(spec: &RunSpec, cfg: &Config, backend: &B, mete
 
     // 4) metrics
     let recs = &lr.records;
-    let out_tok: u64 = recs.iter().map(|r| r.output_tokens).sum();
-    let in_tok: u64 = recs.iter().map(|r| r.prompt_tokens).sum();
-    let n = recs.len() as f64;
+    let (out_tok, in_tok, n, all_ok, token_times_exact, chunk_token_mismatches, lat_recs):
+        (u64, u64, f64, bool, bool, usize, Vec<&RequestRecord>) = if m.steady_state_window {
+        let (ot, it) = tokens_in_window(recs, ts, te);
+        let overlapping: Vec<&RequestRecord> = recs.iter()
+            .filter(|r| r.t_send <= te && r.t_last.map_or(true, |t| t >= ts))
+            .collect();
+        let mismatches = overlapping.iter().filter(|r| !r.token_times_exact()).count();
+        let exact = mismatches == 0;
+        let eq_req = ot as f64 / spec.output_len.max(1) as f64;
+        let ok = overlapping.iter().all(|r| r.ok) && exact;
+        (ot, it, eq_req, ok, exact, mismatches, overlapping)
+    } else {
+        let ot: u64 = recs.iter().map(|r| r.output_tokens).sum();
+        let it: u64 = recs.iter().map(|r| r.prompt_tokens).sum();
+        let mismatches = recs.iter().filter(|r| !r.token_times_exact()).count();
+        (ot, it, recs.len() as f64, recs.iter().all(|r| r.ok), mismatches == 0, mismatches, recs.iter().collect())
+    };
     let dur = f(&energy, "duration_s");
     let e = f(&energy, "energy_j");
     let p_idle = f(&idle, "mean_power_w");
     let e_active = e - p_idle * dur;
-    let ttft: Vec<f64> = recs.iter().filter_map(|r| r.ttft()).collect();
-    let tpot: Vec<f64> = recs.iter().filter_map(|r| r.tpot()).collect();
+    let ttft: Vec<f64> = lat_recs.iter().filter_map(|r| r.ttft()).collect();
+    let tpot: Vec<f64> = lat_recs.iter().filter_map(|r| r.tpot()).collect();
     let tvc = f(&energy, "trace_vs_counter");
     let result = json!({
         "n_requests": recs.len(),
         "waves": recs.iter().map(|r| r.seq).max().map(|x| x + 1),
         "input_tokens": in_tok,
         "output_tokens": out_tok,
-        "all_requests_ok": recs.iter().all(|r| r.ok),
+        "steady_state_window": m.steady_state_window,
+        "stagger_s": stagger_s,
+        "token_times_exact": token_times_exact,
+        "chunk_token_mismatches": chunk_token_mismatches,
+        "all_requests_ok": all_ok,
         "idle_power_w": p_idle,
         "idle_trace_vs_counter": f(&idle, "trace_vs_counter"),
         "energy_idle_sub_j": e_active,
@@ -149,7 +177,7 @@ pub async fn run_one<B: Backend>(spec: &RunSpec, cfg: &Config, backend: &B, mete
         "effective_concurrency": time_weighted_concurrency(
             &recs.iter().map(|r| (r.t_send, r.t_last.unwrap_or(r.t_send))).collect::<Vec<_>>(), ts, te),
         "agreement_ok": tvc.is_finite() && tvc <= m.agreement_tolerance,
-        "short_run": dur < m.min_duration_s,
+        "short_run": dur < if m.steady_state_window { 0.95 * m.min_duration_s } else { m.min_duration_s },
     });
     let mut rec = json!({
         "spec": spec.to_json(),
@@ -158,6 +186,7 @@ pub async fn run_one<B: Backend>(spec: &RunSpec, cfg: &Config, backend: &B, mete
         "measurement_cfg": m,
         "energy": energy,
         "idle": idle,
+        "idle_settle": settle,
         "result": result,
         "vllm_metrics": summarize_vllm_metrics(&lr.metric_samples, ts, te),
         "timeline": timeline,
@@ -200,6 +229,7 @@ pub async fn run_open_one<B: Backend>(spec: &RunSpec, cfg: &Config, backend: &B,
     let started_at = chrono::Local::now().to_rfc3339();
     let mut timeline = Map::new();
 
+    let settle = meter.wait_until_settled(m.idle_settle_window_s, m.idle_settle_band_w, m.idle_settle_max_s).await;
     let mut w_idle = meter.begin("idle");
     tokio::time::sleep(Duration::from_secs_f64(m.idle_s)).await;
     meter.end(&mut w_idle);
@@ -224,6 +254,11 @@ pub async fn run_open_one<B: Backend>(spec: &RunSpec, cfg: &Config, backend: &B,
     let recs = &lr.records;
     let (out_tok, in_tok) = tokens_in_window(recs, ts, te);
     let win: Vec<&RequestRecord> = recs.iter().filter(|r| r.t_send >= ts && r.t_send <= te).collect();
+    let overlapping: Vec<&RequestRecord> = recs.iter()
+        .filter(|r| r.t_send <= te && r.t_last.map_or(true, |t| t >= ts))
+        .collect();
+    let chunk_token_mismatches = overlapping.iter().filter(|r| !r.token_times_exact()).count();
+    let token_times_exact = chunk_token_mismatches == 0;
     let dur = f(&energy, "duration_s");
     let e = f(&energy, "energy_j");
     let p_idle = f(&idle, "mean_power_w");
@@ -242,7 +277,9 @@ pub async fn run_open_one<B: Backend>(spec: &RunSpec, cfg: &Config, backend: &B,
         "arrived_rps": win.len() as f64 / dur,
         "input_tokens": in_tok,
         "output_tokens": out_tok,
-        "all_requests_ok": win.iter().all(|r| r.ok) && !lr.drain_timeout,
+        "token_times_exact": token_times_exact,
+        "chunk_token_mismatches": chunk_token_mismatches,
+        "all_requests_ok": win.iter().all(|r| r.ok) && !lr.drain_timeout && token_times_exact,
         "idle_power_w": p_idle,
         "idle_trace_vs_counter": f(&idle, "trace_vs_counter"),
         "energy_idle_sub_j": e_active,
@@ -270,6 +307,7 @@ pub async fn run_open_one<B: Backend>(spec: &RunSpec, cfg: &Config, backend: &B,
         "openloop_cfg": o,
         "energy": energy,
         "idle": idle,
+        "idle_settle": settle,
         "result": result,
         "vllm_metrics": summarize_vllm_metrics(&lr.metric_samples, ts, te),
         "timeline": timeline,
