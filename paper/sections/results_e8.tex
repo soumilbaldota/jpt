@@ -1,9 +1,0 @@
-\subsection{Output length (E8)}
-\label{sec:outlen}
-With 1K prompts and 128 to 4K output tokens, output length hardly matters at batch~1: a
-configuration's \Jt{} stays within \OutLenBOneMaxDevPct\% of its median, because each step still
-reads all the weights. At batch~64 it matters. Answers of 128 tokens cost
-\OutLenShortBSixFourMin--\OutLenShortBSixFourMax$\times$ as much per output token as 1K answers,
-because the prompt's prefill is spread over fewer generated tokens and new prompts keep
-interrupting the decode batch. Energy per output token is therefore a property of the request
-mix, not only of the hardware and the precision.
