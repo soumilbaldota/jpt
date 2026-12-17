@@ -39,6 +39,30 @@ pub struct Measurement {
     /// (driver 575) frequent counter reads made the counter under-report (src/jpt/counter_test.py).
     #[serde(default)]
     pub trace_counter: bool,
+    /// Wait up to this many seconds for GPU power to settle before opening the idle window (0 disables).
+    #[serde(default)]
+    pub idle_settle_max_s: f64,
+    /// Trailing window length (s) over which board power must stay flat to count as settled.
+    #[serde(default = "default_settle_window")]
+    pub idle_settle_window_s: f64,
+    /// Allowed peak-to-peak power band (W) over `idle_settle_window_s` to count as settled.
+    #[serde(default = "default_settle_band")]
+    pub idle_settle_band_w: f64,
+    /// Spread closed-loop worker launches across `stagger_fraction * warmup_req_s` (0 disables).
+    #[serde(default)]
+    pub stagger_fraction: f64,
+    /// Measure an interior steady-state window in closed-loop runs (open once all workers are
+    /// active, close before draining in-flight requests) to remove ramp-up and tail-drain bias.
+    #[serde(default)]
+    pub steady_state_window: bool,
+}
+
+fn default_settle_window() -> f64 {
+    5.0
+}
+
+fn default_settle_band() -> f64 {
+    2.0
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

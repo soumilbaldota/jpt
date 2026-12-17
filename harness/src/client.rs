@@ -264,6 +264,11 @@ pub struct LoadParams {
     pub max_waves: u32,
     pub fixed_waves: Option<u32>,
     pub scrape_interval_s: f64,
+    /// Spread initial worker launches across [0, stagger_s) to avoid synchronized prefill spikes.
+    pub stagger_s: f64,
+    /// Measure an interior steady-state window: open after all workers are active and close
+    /// before draining in-flight requests, eliminating ramp-up and tail-drain bias.
+    pub steady_state: bool,
 }
 
 pub struct LoadResult {
@@ -273,14 +278,110 @@ pub struct LoadResult {
     pub t_end: f64,
 }
 
-/// Run the closed loop. The number of waves (requests per worker) is fixed when the first
-/// request of any worker completes: ceil(min_duration / first_request_time), clamped to
-/// [min_waves, max_waves]. Every worker then issues exactly that many, so the batch stays
-/// full except for the short tail at the end, and the window holds only whole requests.
+/// Run the closed loop.
+///
+/// In whole-wave mode (`steady_state == false`), the number of waves (requests per worker) is
+/// fixed when the first full wave completes: ceil(min_duration / wave_time), clamped to
+/// [min_waves, max_waves], so every worker issues the same count and the window holds only whole
+/// requests.
+///
+/// In steady-state mode (`steady_state == true`), workers launch (optionally staggered across
+/// `stagger_s`), the energy window opens only once all `concurrency` workers are actively in
+/// flight, and closes after `min_duration_s` *before* workers stop issuing and drain—keeping
+/// concurrency pinned at `B` across the entire measured window.
 pub async fn run_load<B: Backend>(backend: &B, pool: &PromptPool, p: &LoadParams,
                                   hooks: &mut dyn WindowHooks) -> Result<LoadResult> {
     let records: RefCell<Vec<RequestRecord>> = RefCell::new(vec![]);
     let samples: RefCell<Vec<(f64, BTreeMap<String, f64>)>> = RefCell::new(vec![]);
+    let failed: RefCell<Option<String>> = RefCell::new(None);
+    let done = tokio::sync::Notify::new();
+
+    if p.steady_state {
+        let stop_issuing = Cell::new(false);
+        let started = Cell::new(0usize);
+        let all_active = tokio::sync::Notify::new();
+        let workers_done = tokio::sync::Notify::new();
+        let worker = |w: usize| {
+            let (records, failed, stop_issuing, started) = (&records, &failed, &stop_issuing, &started);
+            let all_active = &all_active;
+            async move {
+                if p.stagger_s > 0.0 && p.concurrency > 1 {
+                    let delay = p.stagger_s * (w as f64) / (p.concurrency as f64);
+                    if delay > 0.0 {
+                        tokio::time::sleep(Duration::from_secs_f64(delay)).await;
+                    }
+                }
+                let mut k = 0u32;
+                loop {
+                    if failed.borrow().is_some() || stop_issuing.get() {
+                        break;
+                    }
+                    let prompt = pool.next().to_vec();
+                    let mut rec = RequestRecord { worker: w, seq: k, t_send: now_s(), ..Default::default() };
+                    if k == 0 {
+                        let s = started.get() + 1;
+                        started.set(s);
+                        if s == p.concurrency {
+                            all_active.notify_one();
+                        }
+                    }
+                    backend.request(&mut rec, &prompt, p.max_tokens).await;
+                    if let Some(e) = &rec.error {
+                        failed.borrow_mut().get_or_insert(e.clone());
+                    }
+                    records.borrow_mut().push(rec);
+                    k += 1;
+                }
+            }
+        };
+        let workers = async {
+            join_all((0..p.concurrency).map(worker)).await;
+            workers_done.notify_one();
+            done.notify_one();
+        };
+        let window_ctrl = async {
+            tokio::select! {
+                biased;
+                _ = all_active.notified() => {}
+                _ = workers_done.notified() => return (f64::NAN, f64::NAN),
+            }
+            let ts = hooks.on_start();
+            tokio::select! {
+                biased;
+                _ = workers_done.notified() => {
+                    let te = hooks.on_end();
+                    return (ts, te);
+                }
+                _ = tokio::time::sleep(Duration::from_secs_f64(p.min_duration_s)) => {}
+            }
+            let te = hooks.on_end();
+            stop_issuing.set(true);
+            (ts, te)
+        };
+        let scraper = async {
+            loop {
+                let m = tokio::select! {
+                    biased;
+                    _ = done.notified() => break,
+                    m = backend.scrape_metrics() => m,
+                };
+                if let Some(m) = m {
+                    samples.borrow_mut().push((now_s(), m));
+                }
+                tokio::select! {
+                    biased;
+                    _ = done.notified() => break,
+                    _ = tokio::time::sleep(Duration::from_secs_f64(p.scrape_interval_s)) => {}
+                }
+            }
+        };
+        let ((), (t_start, t_end), ()) = tokio::join!(workers, window_ctrl, scraper);
+        if let Some(e) = failed.into_inner() {
+            bail!("request failed: {e}");
+        }
+        return Ok(LoadResult { records: records.into_inner(), metric_samples: samples.into_inner(), t_start, t_end });
+    }
+
     let rounds: Cell<Option<u32>> = Cell::new(p.fixed_waves);
     let exited = Cell::new(false);
     // Workers whose first request has completed. The wave count is estimated from the first
@@ -288,14 +389,18 @@ pub async fn run_load<B: Backend>(backend: &B, pool: &PromptPool, p: &LoadParams
     // the first completion (1/B of the wave) would overestimate the waves needed B-fold.
     let first_done = Cell::new(0usize);
     let max_seq_started = Cell::new(0u32);
-    let failed: RefCell<Option<String>> = RefCell::new(None);
-    let done = tokio::sync::Notify::new();
 
     let t_start = hooks.on_start();
     let worker = |w: usize| {
         let (records, rounds, exited, failed) = (&records, &rounds, &exited, &failed);
         let (first_done, max_seq_started) = (&first_done, &max_seq_started);
         async move {
+            if p.stagger_s > 0.0 && p.concurrency > 1 {
+                let delay = p.stagger_s * (w as f64) / (p.concurrency as f64);
+                if delay > 0.0 {
+                    tokio::time::sleep(Duration::from_secs_f64(delay)).await;
+                }
+            }
             let mut k = 0u32;
             loop {
                 if failed.borrow().is_some() {
@@ -528,7 +633,7 @@ mod tests {
         let be = MockBackend::new();
         let pool = PromptPool::random(16, 32, 0);
         let p = LoadParams { concurrency: 4, max_tokens: 16, min_duration_s: 0.3, min_waves: 2, max_waves: 1000,
-                             fixed_waves: None, scrape_interval_s: 0.05 };
+                             fixed_waves: None, scrape_interval_s: 0.05, stagger_s: 0.0, steady_state: false };
         let r = rt.block_on(run_load(&be, &pool, &p, &mut NoHooks)).unwrap();
         let waves = r.records.iter().map(|x| x.seq).max().unwrap() + 1;
         assert!(waves >= 2);
@@ -562,7 +667,7 @@ mod tests {
         let be = Serial(tokio::sync::Mutex::new(()));
         let pool = PromptPool::random(8, 8, 0);
         let p = LoadParams { concurrency: 8, max_tokens: 1, min_duration_s: 0.6, min_waves: 2, max_waves: 100000,
-                             fixed_waves: None, scrape_interval_s: 0.05 };
+                             fixed_waves: None, scrape_interval_s: 0.05, stagger_s: 0.0, steady_state: false };
         let r = rt.block_on(run_load(&be, &pool, &p, &mut NoHooks)).unwrap();
         let dur = r.t_end - r.t_start;
         assert!(dur >= 0.6 && dur < 1.0, "window {dur}");
@@ -590,7 +695,7 @@ mod tests {
         let be = Slowfirst(MockBackend::new(), Cell::new(false));
         let pool = PromptPool::random(8, 8, 0);
         let p = LoadParams { concurrency: 1, max_tokens: 2, min_duration_s: 0.5, min_waves: 1, max_waves: 100000,
-                             fixed_waves: None, scrape_interval_s: 0.05 };
+                             fixed_waves: None, scrape_interval_s: 0.05, stagger_s: 0.0, steady_state: false };
         let r = rt.block_on(run_load(&be, &pool, &p, &mut NoHooks)).unwrap();
         assert!(r.t_end - r.t_start >= 0.5, "window {}", r.t_end - r.t_start);
         assert!(r.records.len() > 4);
@@ -657,5 +762,39 @@ mod tests {
         assert!(!rec.token_times_exact());
         rec.token_times.extend([4.0, 5.0]); // extra trailing empty chunk: 5 chunks for 4 tokens
         assert!(!rec.token_times_exact());
+    }
+
+    #[test]
+    fn closed_loop_steady_state_and_stagger_pin_concurrency() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let be = MockBackend::new();
+        let pool = PromptPool::random(16, 8, 0);
+        let p = LoadParams { concurrency: 6, max_tokens: 32, min_duration_s: 0.35, min_waves: 2, max_waves: 1000,
+                             fixed_waves: None, scrape_interval_s: 0.05, stagger_s: 0.08, steady_state: true };
+        let r = rt.block_on(run_load(&be, &pool, &p, &mut NoHooks)).unwrap();
+        let dur = r.t_end - r.t_start;
+        assert!(dur >= 0.33 && dur < 0.55, "unexpected steady-state window dur={dur}");
+
+        // Initial worker launches were staggered across [0, stagger_s)
+        let t0 = r.records.iter().find(|x| x.worker == 0 && x.seq == 0).unwrap().t_send;
+        let t5 = r.records.iter().find(|x| x.worker == 5 && x.seq == 0).unwrap().t_send;
+        assert!(t5 - t0 >= 0.04, "expected staggered launch, got dt={}", t5 - t0);
+
+        // Concurrency stays pinned near B=6 across [t_start, t_end] (MockBackend sleeps 1 step after
+        // t_last, so theoretical max for 32 tokens is 6 * 31/32 = 5.81).
+        let intervals: Vec<(f64, f64)> = r.records.iter().map(|x| (x.t_send, x.t_last.unwrap())).collect();
+        let eff = crate::metrics::time_weighted_concurrency(&intervals, r.t_start, r.t_end);
+        assert!(eff >= 5.65, "expected pinned concurrency near 6, got {eff}");
+
+        // Compare against whole-wave mode with the same stagger: ramp-up + tail drain lowers concurrency.
+        let p_wave = LoadParams { steady_state: false, ..p };
+        let rw = rt.block_on(run_load(&be, &pool, &p_wave, &mut NoHooks)).unwrap();
+        let w_intervals: Vec<(f64, f64)> = rw.records.iter().map(|x| (x.t_send, x.t_last.unwrap())).collect();
+        let eff_wave = crate::metrics::time_weighted_concurrency(&w_intervals, rw.t_start, rw.t_end);
+        assert!(eff > eff_wave, "expected steady-state ({eff}) > whole-wave ({eff_wave})");
+
+        let (out, _) = tokens_in_window(&r.records, r.t_start, r.t_end);
+        assert!(out > 0);
+        assert!(r.records.iter().all(|x| x.ok && x.token_times_exact()));
     }
 }
