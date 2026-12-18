@@ -89,10 +89,6 @@ impl PromptPool {
         Self::new((0..n).map(|_| (0..len).map(|_| next()).collect()).collect())
     }
 
-    pub fn len(&self) -> usize {
-        self.prompts.len()
-    }
-
     pub fn next(&self) -> &[u32] {
         let i = self.next.get();
         self.next.set(i + 1);

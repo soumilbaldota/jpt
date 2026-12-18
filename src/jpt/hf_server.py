@@ -235,7 +235,6 @@ def main():
         trust_remote_code=True,
     ).to(device)
     MODEL.eval()
-    MODEL.eval()
 
     # Log GPU memory and KV cache capacity in vLLM-compatible format for harness parser
     if torch.cuda.is_available():

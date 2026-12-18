@@ -190,13 +190,7 @@ pub async fn run_one<B: Backend>(spec: &RunSpec, cfg: &Config, backend: &B, mete
         "result": result,
         "vllm_metrics": summarize_vllm_metrics(&lr.metric_samples, ts, te),
         "timeline": timeline,
-        "requests": recs.iter().map(|r| {
-            let mut v = serde_json::to_value(r).unwrap();
-            for k in ["t_send", "t_first", "t_last"] {
-                if let Some(x) = v[k].as_f64() { v[k] = (x - ts).into(); }
-            }
-            v
-        }).collect::<Vec<_>>(),
+        "requests": request_json(recs, ts),
     });
     for (k, v) in context.as_object().cloned().unwrap_or_default() {
         rec[k] = v;

@@ -165,8 +165,8 @@ def analyze_step_response(
     }
 
 
-def fast_poll(nv, h, seconds: float, fn, interval=0.001):
-    """Poll in a background thread; returns (t, values)."""
+def fast_poll(fn, interval: float = 0.001):
+    """Poll `fn()` in a background thread; returns `(samples, stop_event, thread)`."""
     out, stop = [], threading.Event()
 
     def loop():
@@ -229,7 +229,7 @@ def main(argv=None):
     summary["update_period_s"] = {}
     for name, fn in readers.items():
         try:
-            samples, stop, th = fast_poll(nv, h, 0, fn)
+            samples, stop, th = fast_poll(fn)
             load.busy(5)
             stop.set()
             th.join()
@@ -242,7 +242,7 @@ def main(argv=None):
     time.sleep(5)
 
     # 3 ---------------------------------------------------------------- step response
-    samples, stop, th = fast_poll(nv, h, 0, lambda: nv.nvmlDeviceGetPowerUsage(h) / 1000)
+    samples, stop, th = fast_poll(lambda: nv.nvmlDeviceGetPowerUsage(h) / 1000)
     time.sleep(3)
     t_on = time.perf_counter()
     load.busy(6)
